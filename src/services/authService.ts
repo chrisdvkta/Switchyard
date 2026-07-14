@@ -39,8 +39,8 @@ export const authService = {
     }
 
     const passwordMatches = await bcrypt.compare(
-      existingUser.passwordHash,
       input.password,
+      existingUser.passwordHash,
     );
     if (!passwordMatches) throw new UnauthorizedError("Passwords do not match");
 
@@ -69,10 +69,6 @@ export const authService = {
     };
   },
 
-  async me() {
-    return { test: "test" };
-  },
-
   async validateRefreshToken(input: RefreshInput) {
     const storedToken = await repository.findRefreshToken(input.refreshToken);
 
@@ -84,5 +80,46 @@ export const authService = {
       await repository.deleteRefreshToken(input.refreshToken);
       throw new UnauthorizedError("Refresh token expired");
     }
+
+    const payload = jwt.verify(
+      input.refreshToken,
+      process.env.JWT_SECRET_REFRESH_TOKEN!,
+    ) as { id: string };
+
+    const user = await repository.findUserById(payload.id);
+
+    if (!user) {
+      throw new UnauthorizedError("User not found");
+    }
+
+    await repository.deleteRefreshToken(input.refreshToken);
+
+    const newRefreshToken = jwt.sign(
+      { id: user.id },
+      process.env.JWT_SECRET_REFRESH_TOKEN!,
+      { expiresIn: "30d" },
+    );
+    const accessToken = jwt.sign(
+      { id: user.id, email: user.email },
+      process.env.JWT_SECRET_ACCESS_TOKEN!,
+      { expiresIn: "1d" },
+    );
+
+    await repository.createRefreshToken({
+      token: newRefreshToken,
+      userId: user.id,
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+
+    return {
+      accessToken: accessToken,
+      refreshToken: newRefreshToken,
+    };
   },
+
+  async me() {
+    return { test: "test" };
+  },
+
+  async logout() {},
 };
