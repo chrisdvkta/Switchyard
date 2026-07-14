@@ -130,10 +130,14 @@ model TaskTag {
 }
 
 model RefreshToken {
-    id        String   @id @default(uuid())
-    token     String   @unique
-    user      User     @relation(fields: [userId], references: [id])
-    userId    String
-    createdAt DateTime @default(now())
-    expiresAt DateTime
+    id                String    @id @default(uuid())
+    token             String    @unique
+    user              User      @relation(fields: [userId], references: [id])
+    userId            String
+    revokedAt         DateTime?
+    replacedByTokenId String?
+    userAgent         String?
+    ipAddress         String?
+    createdAt         DateTime  @default(now())
+    expiresAt         DateTime
 }

@@ -1,0 +1,88 @@
+import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
+import { ConflictError } from "../errors/ConflictError";
+import { UnauthorizedError } from "../errors/UnauthorizedError";
+import { AuthRepository } from "../repositories/authRepository";
+import type { LoginInput, RefreshInput, RegisterInput } from "../schemas/auth";
+const repository = new AuthRepository();
+
+export const authService = {
+  async register(input: RegisterInput) {
+    const existingUser = await repository.findUserByEmail(input.email);
+
+    if (existingUser) {
+      throw new ConflictError("user already exists");
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 10);
+
+    const user = await repository.createUser({
+      email: input.email,
+      name: input.name,
+      passwordHash,
+    });
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      avatarUrl: user.avatarUrl,
+      createdAt: user.createdAt,
+    };
+  },
+
+  async login(input: LoginInput) {
+    const existingUser = await repository.findUserByEmail(input.email);
+
+    if (!existingUser) {
+      throw new UnauthorizedError("User doesn't exist");
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      existingUser.passwordHash,
+      input.password,
+    );
+    if (!passwordMatches) throw new UnauthorizedError("Passwords do not match");
+
+    const accessSecretKey = process.env.JWT_SECRET_ACCESS_TOKEN;
+
+    const accessToken = jwt.sign(
+      { id: existingUser.id, email: existingUser.email },
+      accessSecretKey!,
+      { expiresIn: "1d" },
+    );
+
+    const refreshSecretKey = process.env.JWT_SECRET_REFRESH_TOKEN;
+    const refreshToken = jwt.sign({ id: existingUser.id }, refreshSecretKey!, {
+      expiresIn: "30d",
+    });
+
+    await repository.createRefreshToken({
+      token: refreshToken,
+      userId: existingUser.id,
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+    };
+  },
+
+  async me() {
+    return { test: "test" };
+  },
+
+  async validateRefreshToken(input: RefreshInput) {
+    const storedToken = await repository.findRefreshToken(input.refreshToken);
+
+    if (!storedToken) {
+      throw new UnauthorizedError("Refresh token not found.");
+    }
+
+    if (storedToken.expiresAt < new Date()) {
+      await repository.deleteRefreshToken(input.refreshToken);
+      throw new UnauthorizedError("Refresh token expired");
+    }
+  },
+};

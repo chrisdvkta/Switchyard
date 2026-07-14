@@ -1,12 +1,18 @@
-import express, { type Express, type Request, type Response } from "express";
+import express, { type Express } from "express";
+import { errorHandler } from "./middlewares/errorHandler";
+import authRouter from "./routes/auth";
+export const app: Express = express();
 
-const app: Express = express();
-const auth = require("./routes/auth");
+app.use(express.json());
 
-app.get("/", (req: Request, res: Response) => {
-  res.send("Hello World!");
+app.get("/health", (_req, res) => {
+  res.json({ ok: true });
 });
 
-app.use("/api/auth", auth);
+app.use("/api/auth", authRouter);
 
-app.listen(3000);
+app.use((req, res) => {
+  res.status(404).json({ error: "Not found" });
+});
+
+app.use(errorHandler);
