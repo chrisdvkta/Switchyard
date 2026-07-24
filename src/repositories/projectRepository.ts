@@ -21,4 +21,15 @@ export class ProjectRepository {
       return project;
     });
   }
+
+  async projects(userId: string) {
+    return prisma.projectMember.findMany({
+      where: {
+        userId,
+      },
+      include: {
+        project: true,
+      },
+    });
+  }
 }
