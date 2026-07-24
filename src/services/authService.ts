@@ -117,9 +117,26 @@ export const authService = {
     };
   },
 
-  async me() {
-    return { test: "test" };
+  async me(userId: string) {
+    const user = await repository.findUserById(userId);
+    if (!user) {
+      throw new UnauthorizedError("User not found");
+    }
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      avatarUrl: user.avatarUrl,
+      createdAt: user.createdAt,
+    };
   },
 
-  async logout() {},
+  async logout(input: RefreshInput) {
+    const storedToken = await repository.findRefreshToken(input.refreshToken);
+    if (!storedToken) {
+      throw new UnauthorizedError("Refresh token not found");
+    }
+    await repository.deleteRefreshToken(input.refreshToken);
+  },
 };

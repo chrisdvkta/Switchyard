@@ -21,6 +21,11 @@ export const refreshSchema = z
   })
   .strict();
 
+export const accessSchema = z.object({
+  accessToken: z.string().min(1, "Access token is required"),
+});
+
+export type AccessInput = z.infer<typeof accessSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
