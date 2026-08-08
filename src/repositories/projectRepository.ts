@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma";
+import type { ProjectUpdateInput } from "../schemas/project";
 
 export class ProjectRepository {
   async create(name: string, userId: string, description?: string) {
@@ -29,6 +30,38 @@ export class ProjectRepository {
       },
       include: {
         project: true,
+      },
+    });
+  }
+
+  async getProjectForUser(userId: string, projectId: string) {
+    return prisma.projectMember.findFirst({
+      where: {
+        userId,
+        projectId,
+      },
+      include: {
+        project: {
+          include: {
+            projectMembers: {
+              include: {
+                user: true,
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  async updateProject(id: string, data: ProjectUpdateInput) {
+    return prisma.project.update({
+      where: { id },
+      data: {
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.description !== undefined
+          ? { description: data.description }
+          : {}),
       },
     });
   }
