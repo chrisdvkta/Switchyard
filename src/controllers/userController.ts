@@ -47,3 +47,21 @@ export async function deleteUserById(
   await userService.deleteUserById(params.id);
   res.sendStatus(204);
 }
+
+export async function searchUsers(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  query: { q: string; limit: number; offset: number },
+) {
+  try {
+    const users = await userService.searchUsers(
+      query.q,
+      query.limit,
+      query.offset,
+    );
+    res.status(200).json({ users });
+  } catch (err) {
+    next(err);
+  }
+}

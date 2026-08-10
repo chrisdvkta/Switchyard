@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  addProjectMembers,
   createProject,
   deleteProjectById,
   getProjectById,
@@ -18,6 +19,11 @@ import { projectIdSchema } from "./../schemas/project";
 const router = Router();
 
 router.post("/", requireAuth, validateBody(projectSchema, createProject));
+router.post(
+  "/:id/members",
+  requireAuth,
+  validateParams(projectIdSchema, addProjectMembers),
+);
 router.get("/", requireAuth, getProjects);
 router.get(
   "/:id",

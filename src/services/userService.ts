@@ -24,4 +24,8 @@ export const userService = {
     await repository.deleteRefreshTokenByUserId(id);
     await repository.deleteUser(id);
   },
+
+  async searchUsers(q: string, limit: number, offset: number) {
+    return repository.searchUsers(q, limit, offset);
+  },
 };

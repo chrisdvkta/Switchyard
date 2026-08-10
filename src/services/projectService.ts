@@ -81,4 +81,6 @@ export const projectService = {
     }
     await repository.delete(projectId);
   },
+
+  async addProjectMembers(projectId: string) {},
 };

@@ -41,4 +41,23 @@ export class UserRepository {
       },
     });
   }
+
+  async searchUsers(query: string, limit: number, offset: number) {
+    return prisma.user.findMany({
+      where: {
+        OR: [
+          { name: { contains: query, mode: "insensitive" } },
+          { email: { contains: query, mode: "insensitive" } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        avatarUrl: true,
+      },
+      take: limit,
+      skip: offset,
+    });
+  }
 }

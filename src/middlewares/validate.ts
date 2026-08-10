@@ -54,7 +54,10 @@ export function validateParams<TSchema extends ZodType>(
   };
 }
 
-export function validatePatch<TParamsSchema extends ZodType, TBodySchema extends ZodType>(
+export function validatePatch<
+  TParamsSchema extends ZodType,
+  TBodySchema extends ZodType,
+>(
   paramsSchema: TParamsSchema,
   bodySchema: TBodySchema,
   handler: (
@@ -83,6 +86,29 @@ export function validatePatch<TParamsSchema extends ZodType, TBodySchema extends
       await handler(req, res, next, parsedParams.data, parsedBody.data);
     } catch (err) {
       next(err);
+    }
+  };
+}
+
+export function validateQuery<TSchema extends ZodType>(
+  schema: TSchema,
+  handler: ValidatedHandler<zinfer<TSchema>>,
+): RequestHandler {
+  return async (req, res, next) => {
+    const parsed = schema.safeParse(req.query);
+
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "validation error",
+        issues: parsed.error.issues,
+      });
+      return;
+    }
+
+    try {
+      await handler(req, res, next, parsed.data);
+    } catch (error) {
+      next(error);
     }
   };
 }
