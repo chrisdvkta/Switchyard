@@ -76,3 +76,17 @@ export async function updateProjectById(
     next(err);
   }
 }
+
+export async function deleteProjectById(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { id: string },
+) {
+  if (!req.user) {
+    throw new UnauthorizedError("Missing auth context");
+  }
+
+  await projectService.deleteProjectById(req.user.id, params.id);
+  res.sendStatus(204);
+}

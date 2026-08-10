@@ -65,4 +65,13 @@ export class ProjectRepository {
       },
     });
   }
+
+  async delete(id: string) {
+    //cleanups on tasks
+    return prisma.project.delete({
+      where: {
+        id: id,
+      },
+    });
+  }
 }

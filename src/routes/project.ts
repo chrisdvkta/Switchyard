@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   createProject,
+  deleteProjectById,
   getProjectById,
   getProjects,
   updateProjectById,
@@ -29,4 +30,11 @@ router.patch(
   requireAuth,
   validatePatch(projectIdSchema, projectUpdateSchema, updateProjectById),
 );
+
+router.delete(
+  "/:id",
+  requireAuth,
+  validateParams(projectIdSchema, deleteProjectById),
+);
+
 export default router;

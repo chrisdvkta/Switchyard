@@ -68,4 +68,17 @@ export const projectService = {
 
     return repository.updateProject(id, data);
   },
+
+  async deleteProjectById(userId: string, projectId: string) {
+    const membership = await repository.getProjectForUser(userId, projectId);
+
+    if (!membership) {
+      throw new NotFoundError("Project not found");
+    }
+
+    if (membership.project.ownerId !== userId) {
+      throw new UnauthorizedError("Only the owner can delete this project");
+    }
+    await repository.delete(projectId);
+  },
 };
