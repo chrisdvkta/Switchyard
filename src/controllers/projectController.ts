@@ -1,7 +1,11 @@
 import type { NextFunction, Response } from "express";
 import { UnauthorizedError } from "../errors/UnauthorizedError";
 import type { AuthRequest } from "../types/auth";
-import type { ProjectInput, ProjectUpdateInput } from "./../schemas/project";
+import type {
+  AddProjectMemberInput,
+  ProjectInput,
+  ProjectUpdateInput,
+} from "./../schemas/project";
 import { projectService } from "./../services/projectService";
 
 export async function createProject(
@@ -96,10 +100,20 @@ export async function addProjectMembers(
   res: Response,
   next: NextFunction,
   params: { id: string },
+  body: AddProjectMemberInput,
 ) {
-  if (!req.user) {
-    throw new UnauthorizedError("Missing auth context");
-  }
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError("Missing auth context");
+    }
 
-  const members = await projectService.addProjectMembers(params.id);
+    const members = await projectService.addProjectMembers(
+      params.id,
+      req.user.id,
+      body,
+    );
+    res.status(201).json({ members });
+  } catch (err) {
+    next(err);
+  }
 }

@@ -13,7 +13,11 @@ import {
   validateParams,
   validatePatch,
 } from "../middlewares/validate";
-import { projectSchema, projectUpdateSchema } from "../schemas/project";
+import {
+  addProjectMemberSchema,
+  projectSchema,
+  projectUpdateSchema,
+} from "../schemas/project";
 import { projectIdSchema } from "./../schemas/project";
 
 const router = Router();
@@ -22,7 +26,7 @@ router.post("/", requireAuth, validateBody(projectSchema, createProject));
 router.post(
   "/:id/members",
   requireAuth,
-  validateParams(projectIdSchema, addProjectMembers),
+  validatePatch(projectIdSchema, addProjectMemberSchema, addProjectMembers),
 );
 router.get("/", requireAuth, getProjects);
 router.get(

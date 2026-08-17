@@ -1,7 +1,12 @@
+import { ConflictError } from "../errors/ConflictError";
 import { NotFoundError } from "../errors/NotFoundError";
 import { UnauthorizedError } from "../errors/UnauthorizedError";
 import { ProjectRepository } from "../repositories/projectRepository";
-import type { ProjectInput, ProjectUpdateInput } from "../schemas/project";
+import type {
+  AddProjectMemberInput,
+  ProjectInput,
+  ProjectUpdateInput,
+} from "../schemas/project";
 
 const repository = new ProjectRepository();
 
@@ -82,5 +87,33 @@ export const projectService = {
     await repository.delete(projectId);
   },
 
-  async addProjectMembers(projectId: string) {},
+  async addProjectMembers(
+    projectId: string,
+    ownerId: string,
+    data: AddProjectMemberInput,
+  ) {
+    const membership = await repository.getProjectForUser(ownerId, projectId);
+    if (!membership) {
+      throw new NotFoundError("Project not found");
+    }
+    if (membership?.project.ownerId !== ownerId) {
+      throw new UnauthorizedError(
+        "Only the owner can add or remove members from project",
+      );
+    }
+    const targetUser = await repository.findUserById(data.userId);
+    if (!targetUser) {
+      throw new NotFoundError("Target user not found");
+    }
+
+    const existingMember = await repository.findProjectMember(
+      projectId,
+      data.userId,
+    );
+    if (existingMember) {
+      throw new ConflictError("User is already a member");
+    }
+
+    return repository.addMember(projectId, data.userId, data.role);
+  },
 };

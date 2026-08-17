@@ -74,4 +74,33 @@ export class ProjectRepository {
       },
     });
   }
+
+  async findProjectMember(projectId: string, userId: string) {
+    return prisma.projectMember.findUnique({
+      where: {
+        userId_projectId: {
+          userId,
+          projectId,
+        },
+      },
+    });
+  }
+
+  async addMember(projectId: string, userId: string, role: "ADMIN" | "MEMBER") {
+    return prisma.projectMember.create({
+      data: {
+        projectId,
+        userId,
+        role,
+      },
+    });
+  }
+
+  async findUserById(id: string) {
+    return prisma.user.findUnique({
+      where: {
+        id,
+      },
+    });
+  }
 }
