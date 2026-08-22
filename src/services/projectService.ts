@@ -116,4 +116,28 @@ export const projectService = {
 
     return repository.addMember(projectId, data.userId, data.role);
   },
+
+  async deleteProjectMember(
+    projectId: string,
+    userId: string,
+    ownerId: string,
+  ) {
+    const membership = await repository.getProjectForUser(ownerId, projectId);
+    if (!membership) {
+      throw new NotFoundError("Project not found");
+    }
+    if (membership?.project.ownerId !== ownerId) {
+      throw new UnauthorizedError(
+        "Only the owner can add or remove members from project",
+      );
+    }
+    const targetUser = await repository.findProjectMember(projectId, userId);
+    if (!targetUser) {
+      throw new NotFoundError("Target user not found");
+    } else if (targetUser.role === "OWNER") {
+      throw new UnauthorizedError("Cannot remove owner");
+    }
+
+    await repository.deleteProjectMember(projectId, userId);
+  },
 };

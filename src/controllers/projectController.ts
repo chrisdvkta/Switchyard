@@ -117,3 +117,26 @@ export async function addProjectMembers(
     next(err);
   }
 }
+
+export async function deleteProjectMember(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { id: string; userId: string },
+) {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError("Missing auth context");
+    }
+
+    await projectService.deleteProjectMember(
+      params.id,
+      params.userId,
+      req.user.id,
+    );
+
+    res.sendStatus(204);
+  } catch (err) {
+    next(err);
+  }
+}

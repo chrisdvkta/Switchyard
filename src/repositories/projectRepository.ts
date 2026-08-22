@@ -86,7 +86,11 @@ export class ProjectRepository {
     });
   }
 
-  async addMember(projectId: string, userId: string, role: "ADMIN" | "MEMBER") {
+  async addMember(
+    projectId: string,
+    userId: string,
+    role: "ADMIN" | "MEMBER" | "VIEWER",
+  ) {
     return prisma.projectMember.create({
       data: {
         projectId,
@@ -100,6 +104,17 @@ export class ProjectRepository {
     return prisma.user.findUnique({
       where: {
         id,
+      },
+    });
+  }
+
+  async deleteProjectMember(projectId: string, userId: string) {
+    return prisma.projectMember.delete({
+      where: {
+        userId_projectId: {
+          userId,
+          projectId,
+        },
       },
     });
   }

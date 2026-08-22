@@ -20,7 +20,7 @@ export const projectIdSchema = z
   })
   .strict();
 
-export const projectMemberRoleSchema = z.enum(["ADMIN", "MEMBER"]);
+export const projectMemberRoleSchema = z.enum(["ADMIN", "MEMBER", "VIEWER"]);
 
 export const addProjectMemberSchema = z
   .object({
@@ -29,6 +29,16 @@ export const addProjectMemberSchema = z
   })
   .strict();
 
+export const deleteProjectMemberSchema = z
+  .object({
+    id: z.uuid("Invalid project id"),
+    userId: z.uuid("Invalid user id"),
+  })
+  .strict();
+
+export type DeleteProjectMemberInput = z.infer<
+  typeof deleteProjectMemberSchema
+>;
 export type AddProjectMemberInput = z.infer<typeof addProjectMemberSchema>;
 export type ProjectMemberRoleInput = z.infer<typeof projectMemberRoleSchema>;
 

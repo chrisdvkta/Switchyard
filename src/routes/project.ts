@@ -3,6 +3,7 @@ import {
   addProjectMembers,
   createProject,
   deleteProjectById,
+  deleteProjectMember,
   getProjectById,
   getProjects,
   updateProjectById,
@@ -15,6 +16,7 @@ import {
 } from "../middlewares/validate";
 import {
   addProjectMemberSchema,
+  deleteProjectMemberSchema,
   projectSchema,
   projectUpdateSchema,
 } from "../schemas/project";
@@ -23,11 +25,6 @@ import { projectIdSchema } from "./../schemas/project";
 const router = Router();
 
 router.post("/", requireAuth, validateBody(projectSchema, createProject));
-router.post(
-  "/:id/members",
-  requireAuth,
-  validatePatch(projectIdSchema, addProjectMemberSchema, addProjectMembers),
-);
 router.get("/", requireAuth, getProjects);
 router.get(
   "/:id",
@@ -45,6 +42,18 @@ router.delete(
   "/:id",
   requireAuth,
   validateParams(projectIdSchema, deleteProjectById),
+);
+
+router.post(
+  "/:id/members",
+  requireAuth,
+  validatePatch(projectIdSchema, addProjectMemberSchema, addProjectMembers),
+);
+
+router.delete(
+  "/:id/members/:userId",
+  requireAuth,
+  validateParams(deleteProjectMemberSchema, deleteProjectMember),
 );
 
 export default router;
