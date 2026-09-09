@@ -16,4 +16,48 @@ export class TaskRepository {
       },
     });
   }
+
+  async get(projectId: string) {
+    return prisma.task.findMany({
+      where: {
+        projectId,
+      },
+    });
+  }
+
+  async getUnique(projectId: string, taskId: string) {
+    return prisma.task.findFirst({
+      where: {
+        id: taskId,
+        projectId,
+      },
+      include: {
+        assignee: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+          },
+        },
+        createdBy: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    });
+  }
+
+  async delete(projectId: string, taskId: string) {
+    return prisma.task.delete({
+      where: {
+        id: taskId,
+        projectId,
+      },
+    });
+  }
 }

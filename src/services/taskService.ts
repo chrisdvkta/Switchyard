@@ -1,4 +1,5 @@
 import { UnauthorizedError } from "../errors/UnauthorizedError";
+import { NotFoundError } from "../errors/NotFoundError";
 import { TaskRepository } from "../repositories/taskRepository";
 import type { TaskInput } from "../schemas/task";
 import { ProjectRepository } from "./../repositories/projectRepository";
@@ -27,5 +28,61 @@ export const taskService = {
       }
     }
     return await repository.create(projectId, userId, data);
+  },
+
+  async getTasks(projectId: string, memberId: string) {
+    const membership = await projectRepository.findProjectMember(
+      projectId,
+      memberId,
+    );
+
+    if (!membership) {
+      throw new UnauthorizedError("User not part of project");
+    }
+
+    const tasks = await repository.get(projectId);
+
+    return tasks;
+  },
+
+  async getUnique(projectId: string, taskId: string, memberId: string) {
+    const membership = await projectRepository.findProjectMember(
+      projectId,
+      memberId,
+    );
+
+    if (!membership) {
+      throw new UnauthorizedError("User not part of project");
+    }
+
+    const task = await repository.getUnique(projectId, taskId);
+
+    if (!task) {
+      throw new NotFoundError("Task not found");
+    }
+
+    return task;
+  },
+
+  async delete(projectId: string, taskId: string, memberId: string) {
+    const membership = await projectRepository.findProjectMember(
+      projectId,
+      memberId,
+    );
+
+    if (!membership) {
+      throw new UnauthorizedError("User not part of project");
+    }
+
+    if (membership.role !== "OWNER" && membership.role !== "ADMIN") {
+      throw new UnauthorizedError("Only owners and admins can delete tasks");
+    }
+
+    const task = await repository.getUnique(projectId, taskId);
+    if (!task) {
+      throw new NotFoundError("Task not found");
+    }
+
+    return await repository.delete(projectId, taskId);
   },
 };

@@ -9,6 +9,13 @@ export const taskStatusSchema = z.enum([
 
 export const taskPrioritySchema = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 
+export const taskParamsSchema = z
+  .object({
+    projectId: z.uuid("Invalid project id"),
+    taskId: z.uuid("Invalid task id"),
+  })
+  .strict();
+
 export const taskSchema = z
   .object({
     title: z.string().trim().min(1, "Title is required"),

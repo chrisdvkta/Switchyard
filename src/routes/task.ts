@@ -2,12 +2,14 @@ import { Router } from "express";
 import {
   createTask,
   deleteTask,
+  getTasks,
+  getUniqueTask,
   updateTask,
 } from "../controllers/taskController";
 import { requireAuth } from "../middlewares/requireAuth";
-import { validatePatch } from "../middlewares/validate";
+import { validateParams, validatePatch } from "../middlewares/validate";
 import { projectIdParamSchema } from "../schemas/project";
-import { taskSchema } from "../schemas/task";
+import { taskParamsSchema, taskSchema } from "../schemas/task";
 
 const router = Router({ mergeParams: true });
 
@@ -17,9 +19,17 @@ router.post(
   validatePatch(projectIdParamSchema, taskSchema, createTask),
 );
 
-// router.get("/", getTasks);
-
-router.delete("/", deleteTask);
+router.get("/", requireAuth, validateParams(projectIdParamSchema, getTasks));
+router.get(
+  "/:taskId",
+  requireAuth,
+  validateParams(taskParamsSchema, getUniqueTask),
+);
+router.delete(
+  "/:taskId",
+  requireAuth,
+  validateParams(taskParamsSchema, deleteTask),
+);
 
 router.patch("/", updateTask);
 
