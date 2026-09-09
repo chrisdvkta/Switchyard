@@ -1,5 +1,8 @@
 import { prisma } from "../lib/prisma";
-import type { ProjectUpdateInput } from "../schemas/project";
+import type {
+  ProjectMemberRoleInput,
+  ProjectUpdateInput,
+} from "../schemas/project";
 
 export class ProjectRepository {
   async create(name: string, userId: string, description?: string) {
@@ -115,6 +118,24 @@ export class ProjectRepository {
           userId,
           projectId,
         },
+      },
+    });
+  }
+
+  async updateProjectMemberRole(
+    projectId: string,
+    userId: string,
+    role: ProjectMemberRoleInput,
+  ) {
+    return prisma.projectMember.update({
+      where: {
+        userId_projectId: {
+          userId,
+          projectId,
+        },
+      },
+      data: {
+        role,
       },
     });
   }

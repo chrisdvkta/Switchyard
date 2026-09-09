@@ -5,6 +5,7 @@ import { ProjectRepository } from "../repositories/projectRepository";
 import type {
   AddProjectMemberInput,
   ProjectInput,
+  ProjectMemberRoleInput,
   ProjectUpdateInput,
 } from "../schemas/project";
 
@@ -139,5 +140,34 @@ export const projectService = {
     }
 
     await repository.deleteProjectMember(projectId, userId);
+  },
+
+  async updateMemberRole(
+    projectId: string,
+    memberId: string,
+    ownerId: string,
+    role: ProjectMemberRoleInput,
+  ) {
+    const membership = await repository.getProjectForUser(ownerId, projectId);
+
+    if (!membership) {
+      throw new NotFoundError("Project not found");
+    }
+
+    if (membership?.project.ownerId !== ownerId) {
+      throw new UnauthorizedError("Only owner can change member roles");
+    }
+
+    const targetUser = await repository.findProjectMember(projectId, memberId);
+
+    if (!targetUser) {
+      throw new NotFoundError("Target user not found");
+    }
+
+    if (targetUser.role === "OWNER") {
+      throw new UnauthorizedError("Cannot change the owner's role");
+    }
+
+    return repository.updateProjectMemberRole(projectId, memberId, role);
   },
 };

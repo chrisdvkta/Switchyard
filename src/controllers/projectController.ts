@@ -5,6 +5,7 @@ import type {
   AddProjectMemberInput,
   ProjectInput,
   ProjectUpdateInput,
+  UpdateProjectMemberRoleInput,
 } from "./../schemas/project";
 import { projectService } from "./../services/projectService";
 
@@ -136,6 +137,30 @@ export async function deleteProjectMember(
     );
 
     res.sendStatus(204);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateProjectMemberRole(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { id: string; userId: string },
+  body: UpdateProjectMemberRoleInput,
+) {
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError("Missing auth context");
+    }
+
+    const updatedMember = await projectService.updateMemberRole(
+      params.id,
+      params.userId,
+      req.user.id,
+      body.role,
+    );
+    res.status(200).json({ updatedMember });
   } catch (err) {
     next(err);
   }

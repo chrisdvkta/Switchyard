@@ -7,6 +7,7 @@ import {
   getProjectById,
   getProjects,
   updateProjectById,
+  updateProjectMemberRole,
 } from "../controllers/projectController";
 import { requireAuth } from "../middlewares/requireAuth";
 import {
@@ -19,6 +20,7 @@ import {
   deleteProjectMemberSchema,
   projectSchema,
   projectUpdateSchema,
+  updateProjectMemberRoleSchema,
 } from "../schemas/project";
 import { projectIdSchema } from "./../schemas/project";
 
@@ -56,4 +58,13 @@ router.delete(
   validateParams(deleteProjectMemberSchema, deleteProjectMember),
 );
 
+router.patch(
+  "/:id/members/:userId",
+  requireAuth,
+  validatePatch(
+    deleteProjectMemberSchema,
+    updateProjectMemberRoleSchema,
+    updateProjectMemberRole,
+  ),
+);
 export default router;
