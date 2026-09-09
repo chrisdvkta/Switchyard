@@ -20,7 +20,13 @@ export const projectIdSchema = z
   })
   .strict();
 
-export const projectMemberRoleSchema = z.enum(["ADMIN", "MEMBER", "VIEWER"]);
+export const projectIdParamSchema = z
+  .object({
+    projectId: z.uuid("Invalid project id"),
+  })
+  .strict();
+
+export const projectMemberRoleSchema = z.enum(["ADMIN", "MEMBER"]);
 
 export const updateProjectMemberRoleSchema = z
   .object({

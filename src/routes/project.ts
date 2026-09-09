@@ -23,7 +23,7 @@ import {
   updateProjectMemberRoleSchema,
 } from "../schemas/project";
 import { projectIdSchema } from "./../schemas/project";
-
+import taskRouter from "./task";
 const router = Router();
 
 router.post("/", requireAuth, validateBody(projectSchema, createProject));
@@ -67,4 +67,5 @@ router.patch(
     updateProjectMemberRole,
   ),
 );
+router.use("/:projectId/tasks", taskRouter);
 export default router;
