@@ -9,7 +9,11 @@ import {
 import { requireAuth } from "../middlewares/requireAuth";
 import { validateParams, validatePatch } from "../middlewares/validate";
 import { projectIdParamSchema } from "../schemas/project";
-import { taskParamsSchema, taskSchema } from "../schemas/task";
+import {
+  taskParamsSchema,
+  taskSchema,
+  taskUpdateSchema,
+} from "../schemas/task";
 
 const router = Router({ mergeParams: true });
 
@@ -31,6 +35,10 @@ router.delete(
   validateParams(taskParamsSchema, deleteTask),
 );
 
-router.patch("/", updateTask);
+router.patch(
+  "/:taskId",
+  requireAuth,
+  validatePatch(taskParamsSchema, taskUpdateSchema, updateTask),
+);
 
 export default router;

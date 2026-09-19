@@ -1,6 +1,11 @@
 import type { NextFunction, Response } from "express";
 import { UnauthorizedError } from "../errors/UnauthorizedError";
-import type { TaskInput } from "../schemas/task";
+import type {
+  TaskCommentInput,
+  CommentUpdateInput,
+  TaskInput,
+  TaskUpdateInput,
+} from "../schemas/task";
 import { taskService } from "../services/taskService";
 import type { AuthRequest } from "../types/auth";
 
@@ -82,6 +87,101 @@ export async function deleteTask(
   }
 }
 
-export async function updateTask() {}
+export async function updateTask(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { projectId: string; taskId: string },
+  body: TaskUpdateInput,
+) {
+  try {
+    if (!req.user?.id) {
+      throw new UnauthorizedError("Auth context is required");
+    }
+    const updatedTask = await taskService.update(
+      params.projectId,
+      params.taskId,
+      req.user.id,
+      body,
+    );
+    res.status(201).json(updatedTask);
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function assignTask() {}
+
+export async function addTaskComment(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { taskId: string },
+  body: TaskCommentInput,
+) {
+  try {
+    if (!req.user?.id) {
+      throw new UnauthorizedError("User context not found");
+    }
+    const comment = await taskService.createComment(
+      params.taskId,
+      req.user.id,
+      body,
+    );
+
+    res.status(201).json({ comment });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getTaskComments(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { taskId: string },
+) {
+  try {
+    if (!req.user?.id) throw new UnauthorizedError("User context not found");
+    const comments = await taskService.getComments(params.taskId, req.user.id);
+    res.status(200).json({ comments });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateTaskComment(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { taskId: string; commentId: string },
+  body: CommentUpdateInput,
+) {
+  try {
+    if (!req.user?.id) throw new UnauthorizedError("User context not found");
+    const comment = await taskService.updateComment(
+      params.taskId,
+      params.commentId,
+      req.user.id,
+      body,
+    );
+    res.status(200).json({ comment });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteTaskComment(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { taskId: string; commentId: string },
+) {
+  try {
+    if (!req.user?.id) throw new UnauthorizedError("User context not found");
+    await taskService.deleteComment(params.taskId, params.commentId, req.user.id);
+    res.sendStatus(204);
+  } catch (err) {
+    next(err);
+  }
+}

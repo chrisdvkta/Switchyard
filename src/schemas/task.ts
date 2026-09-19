@@ -27,4 +27,38 @@ export const taskSchema = z
   })
   .strict();
 
+export const taskUpdateSchema = taskSchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field is required.",
+  })
+  .strict();
+
+export const taskCommentSchema = z.object({
+  content: z.string().trim().min(1, "Content required"),
+}).strict();
+
+export const taskIdSchema = z
+  .object({
+    taskId: z.uuid("Invalid task id"),
+  })
+  .strict();
+
+export const commentParamsSchema = taskIdSchema
+  .extend({
+    commentId: z.uuid("Invalid comment id"),
+  })
+  .strict();
+
+export const commentUpdateSchema = taskCommentSchema
+  .partial()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field is required",
+  });
+
+export type TaskCommentInput = z.infer<typeof taskCommentSchema>;
+export type CommentUpdateInput = z.infer<typeof commentUpdateSchema>;
+
+export type TaskUpdateInput = z.infer<typeof taskUpdateSchema>;
+
 export type TaskInput = z.infer<typeof taskSchema>;

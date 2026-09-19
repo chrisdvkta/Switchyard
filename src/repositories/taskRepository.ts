@@ -1,5 +1,10 @@
 import { prisma } from "../lib/prisma";
-import type { TaskInput } from "../schemas/task";
+import type {
+  CommentUpdateInput,
+  TaskCommentInput,
+  TaskInput,
+  TaskUpdateInput,
+} from "../schemas/task";
 
 export class TaskRepository {
   async create(projectId: string, createdById: string, data: TaskInput) {
@@ -59,5 +64,57 @@ export class TaskRepository {
         projectId,
       },
     });
+  }
+
+  async update(projectId: string, taskId: string, data: TaskUpdateInput) {
+    return prisma.task.update({
+      where: {
+        id: taskId,
+        projectId,
+      },
+      data,
+    });
+  }
+
+  async findById(taskId: string) {
+    return prisma.task.findUnique({
+      where: { id: taskId },
+      select: { projectId: true },
+    });
+  }
+
+  async createComment(
+    taskId: string,
+    authorId: string,
+    data: TaskCommentInput,
+  ) {
+    return prisma.comment.create({
+      data: {
+        taskId,
+        content: data.content,
+        authorId,
+      },
+      include: { author: { select: { id: true, name: true, avatarUrl: true } } },
+    });
+  }
+
+  async getComments(taskId: string) {
+    return prisma.comment.findMany({
+      where: { taskId },
+      include: { author: { select: { id: true, name: true, avatarUrl: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  async getComment(taskId: string, commentId: string) {
+    return prisma.comment.findFirst({ where: { id: commentId, taskId } });
+  }
+
+  async updateComment(commentId: string, data: CommentUpdateInput) {
+    return prisma.comment.update({ where: { id: commentId }, data });
+  }
+
+  async deleteComment(commentId: string) {
+    return prisma.comment.delete({ where: { id: commentId } });
   }
 }
