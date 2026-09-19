@@ -7,11 +7,12 @@ import type {
   TaskInput,
   TaskUpdateInput,
 } from "../schemas/task";
+import { supabase, supabaseBucket } from "../supabase";
 import { ProjectRepository } from "./../repositories/projectRepository";
 const repository = new TaskRepository();
 const projectRepository = new ProjectRepository();
 
-async function getCommentContext(taskId: string, userId: string) {
+async function getTaskContext(taskId: string, userId: string) {
   const task = await repository.findById(taskId);
   if (!task) {
     throw new NotFoundError("Task not found");
@@ -136,20 +137,26 @@ export const taskService = {
       throw new NotFoundError("Task not found.");
     }
 
+    if (data.assigneeId) {
+      const assigneeMembership = await projectRepository.findProjectMember(
+        projectId,
+        data.assigneeId,
+      );
+      if (!assigneeMembership) {
+        throw new UnauthorizedError("Assignee is not part of this project");
+      }
+    }
+
     return repository.update(projectId, taskId, data);
   },
 
-  async createComment(
-    taskId: string,
-    userId: string,
-    data: TaskCommentInput,
-  ) {
-    await getCommentContext(taskId, userId);
+  async createComment(taskId: string, userId: string, data: TaskCommentInput) {
+    await getTaskContext(taskId, userId);
     return repository.createComment(taskId, userId, data);
   },
 
   async getComments(taskId: string, userId: string) {
-    await getCommentContext(taskId, userId);
+    await getTaskContext(taskId, userId);
     return repository.getComments(taskId);
   },
 
@@ -159,7 +166,7 @@ export const taskService = {
     userId: string,
     data: CommentUpdateInput,
   ) {
-    await getCommentContext(taskId, userId);
+    await getTaskContext(taskId, userId);
     const comment = await repository.getComment(taskId, commentId);
     if (!comment) {
       throw new NotFoundError("Comment not found");
@@ -171,7 +178,7 @@ export const taskService = {
   },
 
   async deleteComment(taskId: string, commentId: string, userId: string) {
-    const { membership } = await getCommentContext(taskId, userId);
+    const { membership } = await getTaskContext(taskId, userId);
     const comment = await repository.getComment(taskId, commentId);
     if (!comment) {
       throw new NotFoundError("Comment not found");
@@ -184,5 +191,45 @@ export const taskService = {
       throw new UnauthorizedError("Not allowed to delete this comment");
     }
     await repository.deleteComment(commentId);
+  },
+
+  async attachToTask(
+    taskId: string,
+    memberId: string,
+    file: Express.Multer.File,
+  ) {
+    await getTaskContext(taskId, memberId);
+
+    const storagePath = `tasks/${taskId}/${crypto.randomUUID()}`;
+
+    const { error } = await supabase.storage
+      .from(supabaseBucket)
+      .upload(storagePath, file.buffer, {
+        contentType: file.mimetype,
+        upsert: false,
+      });
+    if (error) {
+      throw new Error("Could not upload attachment");
+    }
+
+    const { data: publicUrl } = supabase.storage
+      .from(supabaseBucket)
+      .getPublicUrl(storagePath);
+
+    const metadata = {
+      fileName: file.originalname,
+      mimeType: file.mimetype,
+      size: file.size,
+      url: publicUrl.publicUrl,
+      storagePath,
+      taskId,
+      uploaderId: memberId,
+    };
+    try {
+      return await repository.createAttachment(metadata);
+    } catch (error) {
+      await supabase.storage.from(supabaseBucket).remove([storagePath]);
+      throw error;
+    }
   },
 };

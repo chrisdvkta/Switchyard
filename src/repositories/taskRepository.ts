@@ -6,6 +6,16 @@ import type {
   TaskUpdateInput,
 } from "../schemas/task";
 
+type AttachmentMetadata = {
+  fileName: string;
+  mimeType: string;
+  size: number;
+  url: string;
+  storagePath: string;
+  taskId: string;
+  uploaderId: string;
+};
+
 export class TaskRepository {
   async create(projectId: string, createdById: string, data: TaskInput) {
     return prisma.task.create({
@@ -94,14 +104,18 @@ export class TaskRepository {
         content: data.content,
         authorId,
       },
-      include: { author: { select: { id: true, name: true, avatarUrl: true } } },
+      include: {
+        author: { select: { id: true, name: true, avatarUrl: true } },
+      },
     });
   }
 
   async getComments(taskId: string) {
     return prisma.comment.findMany({
       where: { taskId },
-      include: { author: { select: { id: true, name: true, avatarUrl: true } } },
+      include: {
+        author: { select: { id: true, name: true, avatarUrl: true } },
+      },
       orderBy: { createdAt: "asc" },
     });
   }
@@ -116,5 +130,11 @@ export class TaskRepository {
 
   async deleteComment(commentId: string) {
     return prisma.comment.delete({ where: { id: commentId } });
+  }
+
+  async createAttachment(metadata: AttachmentMetadata) {
+    return prisma.attachment.create({
+      data: metadata,
+    });
   }
 }

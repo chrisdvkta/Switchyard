@@ -97,16 +97,17 @@ model Comment {
 }
 
 model Attachment {
-    id         String   @id @default(uuid())
-    fileName   String
-    mimeType   String
-    size       Int
-    url        String
-    task       Task     @relation(fields: [taskId], references: [id])
-    taskId     String
-    uploaderId String
-    uploader   User     @relation(fields: [uploaderId], references: [id])
-    createdAt  DateTime @default(now())
+    id          String   @id @default(uuid())
+    fileName    String
+    mimeType    String
+    size        Int
+    url         String
+    storagePath String
+    task        Task     @relation(fields: [taskId], references: [id])
+    taskId      String
+    uploaderId  String
+    uploader    User     @relation(fields: [uploaderId], references: [id])
+    createdAt   DateTime @default(now())
 }
 
 model Tag {

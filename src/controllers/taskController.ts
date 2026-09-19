@@ -1,8 +1,9 @@
 import type { NextFunction, Response } from "express";
 import { UnauthorizedError } from "../errors/UnauthorizedError";
+import { ValidationError } from "../errors/ValidationError";
 import type {
-  TaskCommentInput,
   CommentUpdateInput,
+  TaskCommentInput,
   TaskInput,
   TaskUpdateInput,
 } from "../schemas/task";
@@ -110,7 +111,31 @@ export async function updateTask(
   }
 }
 
-export async function assignTask() {}
+export async function attachToTask(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction,
+  params: { taskId: string },
+) {
+  try {
+    if (!req.user?.id) {
+      throw new UnauthorizedError("User context not found");
+    }
+
+    if (!req.file) {
+      throw new ValidationError("File is required");
+    }
+    const file = req.file;
+    const attachmentUrl = await taskService.attachToTask(
+      params.taskId,
+      req.user.id,
+      file,
+    );
+    res.status(201).json({ attachment: attachmentUrl });
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function addTaskComment(
   req: AuthRequest,
@@ -179,7 +204,11 @@ export async function deleteTaskComment(
 ) {
   try {
     if (!req.user?.id) throw new UnauthorizedError("User context not found");
-    await taskService.deleteComment(params.taskId, params.commentId, req.user.id);
+    await taskService.deleteComment(
+      params.taskId,
+      params.commentId,
+      req.user.id,
+    );
     res.sendStatus(204);
   } catch (err) {
     next(err);
