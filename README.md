@@ -1,15 +1,76 @@
 # Switchyard
 
-A live project board, in the spirit of Linear and Trello. A project is a
-switchyard: each status is a track, each task is a wagon, and when a teammate
+A live project board for small teams, in the spirit of Linear and Trello. A project
+is a switchyard: each status is a track, each task is a wagon, and when a teammate
 moves a task you see it roll.
 
-- **API**: Bun, TypeScript, Express 5, Prisma, PostgreSQL, Zod, Socket.io
-- **Web app** (`web/`): React, Vite, Tailwind, shadcn/ui, React Bits, three.js
+## What it does
 
-The same tasks can be seen as a board, as a list, or as a 3D yard.
+- **Projects** with members and four roles: owner, admin, member and viewer.
+- **Tasks** with a status, priority, due date, assignee, tags and a Markdown
+  description. Filter, search and sort them.
+- **Three views of the same tasks**: a drag-and-drop board, a list, and a 3D yard.
+- **Comments and files** (images and PDFs) on every task.
+- **Live updates**: changes by others appear without a reload.
+- **Accounts** with a profile, and sessions that can be revoked.
 
-## Run it
+## Architecture
+
+```
+ Browser: React app (web/)
+    |  HTTP /api          ^  Socket.io events
+    v                     |
+ Bun + Express API -------+
+    |                \
+    v                 v
+ PostgreSQL        File storage (local disk or Supabase)
+```
+
+**API** (Bun, TypeScript, Express 5, Prisma, Zod, Socket.io). Each request passes
+through the same layers, and each layer only knows the next one:
+
+```
+route -> controller -> service -> repository -> PostgreSQL
+```
+
+Zod checks every input before the controller runs. Services hold the business rules
+and ask one permission table (`src/policies/projectPolicy.ts`) what a role may do.
+Errors from any layer reach one handler, which answers
+`{ "error": { "code", "message", "details" } }`.
+
+**Sign-in** uses a 15-minute access token, kept in memory by the web app, and a
+refresh token in an `HttpOnly` cookie. The refresh token is stored as a hash, works
+once and is replaced on each use.
+
+**Live updates**: each project has a Socket.io room that only its members can join.
+After a change the API sends an event with ids, and clients fetch what changed.
+
+**Web app** (React, Vite, Tailwind, shadcn/ui, React Bits, three.js). TanStack Query
+holds the server state. The 3D code is loaded only when it is shown.
+
+In production one Docker image serves both the API and the built web app.
+
+```
+src/
+  routes/        paths and middleware
+  controllers/   HTTP in and out
+  services/      business rules
+  repositories/  all database access
+  policies/      what each role may do
+  schemas/       Zod schemas for every input
+  realtime/      Socket.io rooms and events
+  lib/storage/   local disk or Supabase, behind one interface
+prisma/        schema, migrations, demo data
+tests/         API tests
+docs/          endpoint reference, deployment
+web/src/
+  features/      one folder per screen
+  queries/       server state (TanStack Query)
+  session/       sign-in and the live connection
+  components/    shared pieces, shadcn/ui, React Bits
+```
+
+## How to run it
 
 ### With Docker
 
@@ -56,7 +117,7 @@ if the API is not on port 3000.
 The tests empty their database, so its name has to end in `_test`. Another one can
 be chosen with `TEST_DATABASE_URL`. It is created if it does not exist.
 
-## Environment variables
+### Environment variables
 
 Read and validated once, in `src/config/env.ts`. The API does not start with a
 missing or invalid value.
@@ -82,184 +143,3 @@ missing or invalid value.
 `VITE_DEMO_EMAIL` and `VITE_DEMO_PASSWORD` are read when the web app is built and
 show the "Try the demo" button. They end up in public JavaScript: only ever use a
 throwaway account.
-
-## API
-
-Everything is under `/api`, takes and returns JSON, and uses UUIDs and ISO 8601
-dates. Every route needs `Authorization: Bearer <accessToken>`, except register,
-login, refresh and logout.
-
-### Auth
-
-| Route                 | Body                      | Returns                                                 |
-| --------------------- | ------------------------- | ------------------------------------------------------- |
-| `POST /auth/register` | `name, email, password`   | `201 { user }`                                          |
-| `POST /auth/login`    | `email, password`         | `{ accessToken }`, and sets the refresh cookie          |
-| `POST /auth/refresh`  | refresh cookie            | A new access token, and a new cookie                    |
-| `POST /auth/logout`   | refresh cookie            | `204`; the refresh token stops working                  |
-| `GET /auth/me`        |                           | `{ user }`                                              |
-
-The refresh token is a random value in an `HttpOnly`, `SameSite=Strict` cookie. Only
-its hash is stored. Each one works once: using an old one again ends all sessions of
-that user, because it means the token was copied.
-
-### Users
-
-| Route                          | Notes                                                                 |
-| ------------------------------ | --------------------------------------------------------------------- |
-| `GET /users/search?q=`         | By name, or by a complete email address. Also `limit`, `offset`       |
-| `GET /users/:userId`           | Public profile, without the email address                             |
-| `PATCH /users/:userId`         | `name?, avatarUrl?`; only yourself                                    |
-| `DELETE /users/:userId`        | Only yourself. `409` while you own a project that has other members   |
-
-### Projects and members
-
-| Route                                         | Body                  | Who          |
-| --------------------------------------------- | --------------------- | ------------ |
-| `POST /projects`                              | `name, description?`  | Anyone       |
-| `GET /projects`                               |                       | Own projects |
-| `GET /projects/:projectId`                    |                       | Viewer       |
-| `PATCH /projects/:projectId`                  | `name?, description?` | Owner        |
-| `DELETE /projects/:projectId`                 |                       | Owner        |
-| `POST /projects/:projectId/members`           | `userId, role`        | Admin        |
-| `PATCH /projects/:projectId/members/:userId`  | `role`                | Owner        |
-| `DELETE /projects/:projectId/members/:userId` |                       | Admin, or yourself to leave |
-
-### Tasks
-
-| Route                                              | Body                                                                    | Who    |
-| -------------------------------------------------- | ----------------------------------------------------------------------- | ------ |
-| `POST /projects/:projectId/tasks`                  | `title, description?, status?, priority?, dueDate?, assigneeId?`        | Member |
-| `GET /projects/:projectId/tasks`                   | see below                                                               | Viewer |
-| `GET /projects/:projectId/tasks/:taskId`           |                                                                         | Viewer |
-| `PATCH /projects/:projectId/tasks/:taskId`         | any of the fields above                                                 | Member |
-| `PATCH /projects/:projectId/tasks/:taskId/assign`  | `assigneeId` (or `null`)                                                | Member |
-| `PATCH /projects/:projectId/tasks/:taskId/status`  | `status`                                                                | Member |
-| `DELETE /projects/:projectId/tasks/:taskId`        |                                                                         | Admin  |
-
-Statuses are `TODO`, `IN_PROGRESS`, `IN_REVIEW`, `DONE`; priorities are `LOW`,
-`MEDIUM`, `HIGH`, `URGENT`. Query parameters of the list:
-
-| Parameter            | Example                                      |
-| -------------------- | -------------------------------------------- |
-| `status`, `priority` | `TODO,IN_PROGRESS`                           |
-| `assigneeId`         | a user id, or `none`                         |
-| `tagId`              | a tag id                                     |
-| `dueFrom`, `dueTo`   | `2030-01-31T00:00:00Z`                       |
-| `q`                  | text in the title                            |
-| `sort`, `order`      | `createdAt`, `dueDate`, `priority`; `asc`, `desc` |
-| `limit`, `cursor`    | up to 100; `nextCursor` of the previous page |
-
-### Comments, attachments, tags
-
-| Route                                                  | Body                  | Who                        |
-| ------------------------------------------------------ | --------------------- | -------------------------- |
-| `POST /tasks/:taskId/comments`                         | `content`             | Member                     |
-| `GET /tasks/:taskId/comments`                          |                       | Viewer                     |
-| `PATCH /tasks/:taskId/comments/:commentId`             | `content`             | Author                     |
-| `DELETE /tasks/:taskId/comments/:commentId`            |                       | Author, Admin              |
-| `POST /tasks/:taskId/attachments`                      | multipart, `file`     | Member                     |
-| `GET /tasks/:taskId/attachments`                       |                       | Viewer                     |
-| `GET /tasks/:taskId/attachments/:attachmentId/download` |                      | Viewer                     |
-| `DELETE /tasks/:taskId/attachments/:attachmentId`      |                       | Uploader, Admin            |
-| `POST /projects/:projectId/tags`                       | `name, color` (`#2F6FDE`) | Member                 |
-| `GET /projects/:projectId/tags`                        |                       | Viewer                     |
-| `DELETE /projects/:projectId/tags/:tagId`              |                       | Admin                      |
-| `POST /tasks/:taskId/tags/:tagId`                      |                       | Member                     |
-| `DELETE /tasks/:taskId/tags/:tagId`                    |                       | Member                     |
-
-Files can be JPEG, PNG, GIF, WebP or PDF, up to 20 MB. The type is read from the
-content of the file, not from what the client claims.
-
-`GET /health` (without `/api`) answers `200` while the server runs.
-
-### Roles
-
-| Role   | Can                                                                     |
-| ------ | ----------------------------------------------------------------------- |
-| Owner  | Everything, including the project itself, roles and admins              |
-| Admin  | Add and remove members and viewers; delete any task, tag, comment, file |
-| Member | Create and edit tasks, tags, comments and files                         |
-| Viewer | Read                                                                    |
-
-"Who" above is the lowest role that is allowed. The whole table is in
-`src/policies/projectPolicy.ts`. People outside a project get `404`, so they cannot
-find out that it exists.
-
-### Errors
-
-```json
-{ "error": { "code": "VALIDATION_ERROR", "message": "…", "details": [] } }
-```
-
-| Status | When                                       |
-| ------ | ------------------------------------------ |
-| `400`  | The request cannot be read, or has no file |
-| `401`  | Missing, invalid or expired token          |
-| `403`  | Your role does not allow it                |
-| `404`  | It does not exist, or not for you          |
-| `409`  | Conflict, such as an email already in use  |
-| `413`  | The file is too large                      |
-| `415`  | The file type is not allowed               |
-| `422`  | A field is invalid; see `details`          |
-| `429`  | Too many requests                          |
-
-### Live updates
-
-Connect with Socket.io and `auth: { token: accessToken }`, then join a project:
-
-```ts
-socket.emit("project:join", projectId, (result) => console.log(result.ok));
-```
-
-Only members can join, and someone who is removed is taken out of the room. Events:
-`project:updated|deleted`, `member:added|updated|removed`,
-`task:created|updated|assigned|deleted`, `comment:added|updated|deleted`,
-`attachment:added|deleted`, `tag:created|deleted`. They carry ids only; clients fetch
-what changed.
-
-Rooms live in the memory of one server process. To run more than one, add the
-Socket.io Redis adapter and a shared store for the rate limits.
-
-## Structure
-
-```
-src/
-  routes/        paths and middleware
-  controllers/   HTTP in and out
-  services/      business rules
-  repositories/  all database access
-  policies/      what each role may do
-  schemas/       Zod schemas for every input
-  realtime/      Socket.io rooms and events
-  lib/storage/   local disk or Supabase, behind one interface
-web/src/
-  features/      one folder per screen
-  queries/       server state (TanStack Query)
-  session/       sign-in and the live connection
-  components/    shared pieces, shadcn/ui, React Bits
-```
-
-## Deployment
-
-One image holds the API and the web app. It applies migrations when it starts.
-
-- **CI** (`.github/workflows/ci.yml`): lint, types, tests with PostgreSQL, web build
-  and image build, on pull requests and branches.
-- **CD** (`.github/workflows/cd.yml`): on `main`, the same checks, then the image is
-  published to `ghcr.io`, then Render is told to deploy.
-
-To deploy to Render:
-
-1. Create a **private** Supabase Storage bucket.
-2. In Render choose **New > Blueprint** and this repository. It reads `render.yaml`
-   and asks for `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_BUCKET`.
-3. Copy the deploy hook from the settings of the service into the GitHub Actions
-   secret `RENDER_DEPLOY_HOOK_URL`.
-
-| GitHub setting                                 | Kind      | Needed for                              |
-| ---------------------------------------------- | --------- | --------------------------------------- |
-| `RENDER_DEPLOY_HOOK_URL`                       | Secret    | Deploying. Without it, the step is skipped |
-| `VITE_DEMO_EMAIL`, `VITE_DEMO_PASSWORD`        | Variables | The demo button in the published image (optional) |
-
-Publishing to `ghcr.io` uses the token that GitHub Actions provides.
