@@ -1,61 +1,46 @@
 import z from "zod";
 
-export const projectSchema = z
-  .object({
-    name: z.string().trim().min(1, "Name is required"),
-    description: z.string().trim().optional(),
-  })
-  .strict();
+export const projectParamsSchema = z.object({
+  projectId: z.uuid("Invalid project id"),
+});
+
+export const memberParamsSchema = projectParamsSchema.extend({
+  userId: z.uuid("Invalid user id"),
+});
+
+const nameSchema = z.string().trim().min(1, "Name is required").max(80);
+const descriptionSchema = z.string().trim().max(500);
+
+export const projectCreateSchema = z.strictObject({
+  name: nameSchema,
+  description: descriptionSchema.optional(),
+});
 
 export const projectUpdateSchema = z
-  .object({
-    name: z.string().trim().min(1).optional(),
-    description: z.string().trim().optional().nullable(),
+  .strictObject({
+    name: nameSchema.optional(),
+    description: descriptionSchema.nullable().optional(),
   })
-  .strict();
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field is required",
+  });
 
-export const projectIdSchema = z
-  .object({
-    id: z.uuid("Invalid project id"),
-  })
-  .strict();
+/** OWNER is missing on purpose: a project has exactly one, its creator. */
+export const assignableRoleSchema = z.enum(["ADMIN", "MEMBER", "VIEWER"]);
 
-export const projectIdParamSchema = z
-  .object({
-    projectId: z.uuid("Invalid project id"),
-  })
-  .strict();
+export const memberAddSchema = z.strictObject({
+  userId: z.uuid("Invalid user id"),
+  role: assignableRoleSchema,
+});
 
-export const projectMemberRoleSchema = z.enum(["ADMIN", "MEMBER"]);
+export const memberUpdateSchema = z.strictObject({
+  role: assignableRoleSchema,
+});
 
-export const updateProjectMemberRoleSchema = z
-  .object({
-    role: projectMemberRoleSchema,
-  })
-  .strict();
-
-export const addProjectMemberSchema = z
-  .object({
-    userId: z.uuid("Invalid user id"),
-    role: projectMemberRoleSchema,
-  })
-  .strict();
-
-export const deleteProjectMemberSchema = z
-  .object({
-    id: z.uuid("Invalid project id"),
-    userId: z.uuid("Invalid user id"),
-  })
-  .strict();
-
-export type DeleteProjectMemberInput = z.infer<
-  typeof deleteProjectMemberSchema
->;
-export type AddProjectMemberInput = z.infer<typeof addProjectMemberSchema>;
-export type ProjectMemberRoleInput = z.infer<typeof projectMemberRoleSchema>;
-export type UpdateProjectMemberRoleInput = z.infer<
-  typeof updateProjectMemberRoleSchema
->;
-
+export type ProjectParams = z.infer<typeof projectParamsSchema>;
+export type MemberParams = z.infer<typeof memberParamsSchema>;
+export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;
-export type ProjectInput = z.infer<typeof projectSchema>;
+export type AssignableRole = z.infer<typeof assignableRoleSchema>;
+export type MemberAddInput = z.infer<typeof memberAddSchema>;
+export type MemberUpdateInput = z.infer<typeof memberUpdateSchema>;

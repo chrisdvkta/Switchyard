@@ -1,173 +1,162 @@
-import { ConflictError } from "../errors/ConflictError";
-import { NotFoundError } from "../errors/NotFoundError";
-import { UnauthorizedError } from "../errors/UnauthorizedError";
-import { ProjectRepository } from "../repositories/projectRepository";
+import type { Status } from "../../prisma/generated/enums";
+import { ConflictError, ForbiddenError, NotFoundError } from "../errors";
+import { removeStoredFiles } from "../lib/storage";
+import { can, rolePermissions } from "../policies/projectPolicy";
+import { realtime } from "../realtime/publisher";
+import { attachmentRepository } from "../repositories/attachmentRepository";
+import { projectRepository } from "../repositories/projectRepository";
+import { userRepository } from "../repositories/userRepository";
 import type {
-  AddProjectMemberInput,
-  ProjectInput,
-  ProjectMemberRoleInput,
+  AssignableRole,
+  MemberAddInput,
+  ProjectCreateInput,
   ProjectUpdateInput,
 } from "../schemas/project";
+import { accessService } from "./accessService";
 
-const repository = new ProjectRepository();
+type TaskCounts = Record<Status, number>;
+
+const noTasks: TaskCounts = { TODO: 0, IN_PROGRESS: 0, IN_REVIEW: 0, DONE: 0 };
+
+async function countTasks(projectIds: string[]) {
+  const countsByProject = new Map<string, TaskCounts>();
+  for (const row of await projectRepository.countTasksByStatus(projectIds)) {
+    const counts = countsByProject.get(row.projectId) ?? { ...noTasks };
+    counts[row.status] = row._count;
+    countsByProject.set(row.projectId, counts);
+  }
+  return countsByProject;
+}
+
+async function requireMember(projectId: string, userId: string) {
+  const member = await projectRepository.findMember(projectId, userId);
+  if (!member) {
+    throw new NotFoundError("This person is not a member of the project");
+  }
+  return member;
+}
 
 export const projectService = {
-  async create(input: ProjectInput, userId: string) {
-    return repository.create(input.name, userId, input.description);
+  create(userId: string, data: ProjectCreateInput) {
+    return projectRepository.create(userId, data);
   },
 
-  async getProjects(userId: string) {
-    const memberships = await repository.projects(userId);
+  async list(userId: string) {
+    const memberships = await projectRepository.findMembershipsOfUser(userId);
+    const taskCounts = await countTasks(
+      memberships.map(({ project }) => project.id),
+    );
 
-    return memberships.map((membership) => ({
-      id: membership.project.id,
-      name: membership.project.name,
-      description: membership.project.description,
-      createdAt: membership.project.createdAt,
-      ownerId: membership.project.ownerId,
-      role: membership.role,
+    return memberships.map(({ role, project: { _count, ...project } }) => ({
+      ...project,
+      role,
+      memberCount: _count.projectMembers,
+      taskCounts: taskCounts.get(project.id) ?? noTasks,
     }));
   },
 
-  async getProjectById(userId: string, projectId: string) {
-    const membership = await repository.getProjectForUser(userId, projectId);
-
-    if (!membership) {
-      throw new NotFoundError("Does not exist");
+  async get(projectId: string, userId: string) {
+    const { role } = await accessService.requireProject(projectId, userId);
+    const found = await projectRepository.findWithMembers(projectId);
+    if (!found) {
+      throw new NotFoundError("Project not found");
     }
-
+    const { projectMembers, ...project } = found;
     return {
-      id: membership.project.id,
-      name: membership.project.name,
-      description: membership.project.description,
-      createdAt: membership.project.createdAt,
-      ownerId: membership.project.ownerId,
-      role: membership.role,
-      members: membership.project.projectMembers.map((member) => ({
-        id: member.id,
-        userId: member.userId,
-        role: member.role,
-        user: {
-          id: member.user.id,
-          email: member.user.email,
-          name: member.user.name,
-          avatarUrl: member.user.avatarUrl,
-        },
-      })),
+      ...project,
+      role,
+      permissions: rolePermissions[role],
+      members: projectMembers,
     };
   },
 
-  async updateProjectById(
-    userId: string,
-    id: string,
-    data: ProjectUpdateInput,
-  ) {
-    const membership = await repository.getProjectForUser(userId, id);
-
-    if (!membership) {
-      throw new NotFoundError("Project not found");
-    }
-
-    if (membership.project.ownerId !== userId) {
-      throw new UnauthorizedError("Only the owner can update this project");
-    }
-
-    return repository.updateProject(id, data);
+  async update(projectId: string, userId: string, data: ProjectUpdateInput) {
+    await accessService.requireProject(projectId, userId, "project:update");
+    const project = await projectRepository.update(projectId, data);
+    realtime.publish("project:updated", { projectId });
+    return project;
   },
 
-  async deleteProjectById(userId: string, projectId: string) {
-    const membership = await repository.getProjectForUser(userId, projectId);
-
-    if (!membership) {
-      throw new NotFoundError("Project not found");
-    }
-
-    if (membership.project.ownerId !== userId) {
-      throw new UnauthorizedError("Only the owner can delete this project");
-    }
-    await repository.delete(projectId);
+  async delete(projectId: string, userId: string) {
+    await accessService.requireProject(projectId, userId, "project:delete");
+    const files = await attachmentRepository.findPathsByProject(projectId);
+    await projectRepository.delete(projectId);
+    realtime.publish("project:deleted", { projectId });
+    await removeStoredFiles(files);
   },
 
-  async addProjectMembers(
-    projectId: string,
-    ownerId: string,
-    data: AddProjectMemberInput,
-  ) {
-    const membership = await repository.getProjectForUser(ownerId, projectId);
-    if (!membership) {
-      throw new NotFoundError("Project not found");
+  async addMember(projectId: string, userId: string, data: MemberAddInput) {
+    const { role } = await accessService.requireProject(
+      projectId,
+      userId,
+      "member:manage",
+    );
+    if (data.role === "ADMIN" && !can(role, "member:manage-admins")) {
+      throw new ForbiddenError("Only the owner can add an admin");
     }
-    if (membership?.project.ownerId !== ownerId) {
-      throw new UnauthorizedError(
-        "Only the owner can add or remove members from project",
-      );
+    if (!(await userRepository.findProfile(data.userId))) {
+      throw new NotFoundError("User not found");
     }
-    const targetUser = await repository.findUserById(data.userId);
-    if (!targetUser) {
-      throw new NotFoundError("Target user not found");
+    if (await projectRepository.findMember(projectId, data.userId)) {
+      throw new ConflictError("This person is already a member");
     }
 
-    const existingMember = await repository.findProjectMember(
+    const member = await projectRepository.addMember(
       projectId,
       data.userId,
+      data.role,
     );
-    if (existingMember) {
-      throw new ConflictError("User is already a member");
-    }
-
-    return repository.addMember(projectId, data.userId, data.role);
-  },
-
-  async deleteProjectMember(
-    projectId: string,
-    userId: string,
-    ownerId: string,
-  ) {
-    const membership = await repository.getProjectForUser(ownerId, projectId);
-    if (!membership) {
-      throw new NotFoundError("Project not found");
-    }
-    if (membership?.project.ownerId !== ownerId) {
-      throw new UnauthorizedError(
-        "Only the owner can add or remove members from project",
-      );
-    }
-    const targetUser = await repository.findProjectMember(projectId, userId);
-    if (!targetUser) {
-      throw new NotFoundError("Target user not found");
-    } else if (targetUser.role === "OWNER") {
-      throw new UnauthorizedError("Cannot remove owner");
-    }
-
-    await repository.deleteProjectMember(projectId, userId);
+    realtime.publish("member:added", { projectId, userId: data.userId });
+    return member;
   },
 
   async updateMemberRole(
     projectId: string,
+    userId: string,
     memberId: string,
-    ownerId: string,
-    role: ProjectMemberRoleInput,
+    newRole: AssignableRole,
   ) {
-    const membership = await repository.getProjectForUser(ownerId, projectId);
-
-    if (!membership) {
-      throw new NotFoundError("Project not found");
+    await accessService.requireProject(
+      projectId,
+      userId,
+      "member:manage-admins",
+    );
+    const member = await requireMember(projectId, memberId);
+    if (member.role === "OWNER") {
+      throw new ForbiddenError("The owner's role cannot be changed");
     }
 
-    if (membership?.project.ownerId !== ownerId) {
-      throw new UnauthorizedError("Only owner can change member roles");
+    const updated = await projectRepository.updateMemberRole(
+      projectId,
+      memberId,
+      newRole,
+    );
+    realtime.publish("member:updated", { projectId, userId: memberId });
+    return updated;
+  },
+
+  /** Managers remove others; anyone except the owner can leave. */
+  async removeMember(projectId: string, userId: string, memberId: string) {
+    const isLeaving = userId === memberId;
+    const { role } = await accessService.requireProject(
+      projectId,
+      userId,
+      isLeaving ? undefined : "member:manage",
+    );
+    const member = await requireMember(projectId, memberId);
+    if (member.role === "OWNER") {
+      throw new ForbiddenError("The owner cannot be removed");
+    }
+    if (
+      member.role === "ADMIN" &&
+      !isLeaving &&
+      !can(role, "member:manage-admins")
+    ) {
+      throw new ForbiddenError("Only the owner can remove an admin");
     }
 
-    const targetUser = await repository.findProjectMember(projectId, memberId);
-
-    if (!targetUser) {
-      throw new NotFoundError("Target user not found");
-    }
-
-    if (targetUser.role === "OWNER") {
-      throw new UnauthorizedError("Cannot change the owner's role");
-    }
-
-    return repository.updateProjectMemberRole(projectId, memberId, role);
+    await projectRepository.removeMember(projectId, memberId);
+    realtime.removeFromProject(projectId, memberId);
+    realtime.publish("member:removed", { projectId, userId: memberId });
   },
 };
