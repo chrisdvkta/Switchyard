@@ -1,4 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  type QueryKey,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -23,6 +28,9 @@ type Session = {
   endSession: () => void;
 };
 
+const isSession = (queryKey: QueryKey) =>
+  hashKey(queryKey) === hashKey(keys.me);
+
 const SessionContext = createContext<Session | null>(null);
 
 async function fetchMe(): Promise<Account | null> {
@@ -44,13 +52,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const endSession = useCallback(() => {
     api.clearSession();
-    client.clear();
+    // The session query itself has to stay: removing it would leave this
+    // provider watching a query that no longer gets updates.
     client.setQueryData(keys.me, null);
+    client.removeQueries({ predicate: ({ queryKey }) => !isSession(queryKey) });
   }, [client]);
 
   useEffect(() => {
-    setSessionLostHandler(() => client.setQueryData(keys.me, null));
-  }, [client]);
+    setSessionLostHandler(endSession);
+  }, [endSession]);
 
   const session = useMemo<Session>(() => {
     const signIn = async (email: string, password: string) => {

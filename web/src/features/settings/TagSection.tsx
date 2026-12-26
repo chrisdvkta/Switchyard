@@ -8,7 +8,7 @@ import { FormField } from "@/components/FormField";
 import { TagChip } from "@/components/TagChip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { tagColors } from "@/lib/domain";
+import { nextTagColor, tagColors } from "@/lib/domain";
 import { can, useCreateTag, useDeleteTag, useTags } from "@/queries/projects";
 import { SettingsSection } from "./SettingsSection";
 
@@ -68,7 +68,7 @@ export function TagSection({ project }: { project: Project }) {
 function CreateTag({ projectId }: { projectId: string }) {
   const createTag = useCreateTag(projectId);
   const [name, setName] = useState("");
-  const [color, setColor] = useState(tagColors[0] ?? "#5B6660");
+  const [color, setColor] = useState(() => nextTagColor(0));
   const { error } = createTag;
   const nameError =
     error instanceof ApiError
@@ -103,16 +103,16 @@ function CreateTag({ projectId }: { projectId: string }) {
           Color
         </legend>
         <div className="flex h-9 items-center gap-1.5">
-          {tagColors.map((option, i) => (
+          {tagColors.map((option) => (
             <input
-              key={option}
+              key={option.value}
               type="radio"
               name="color"
-              aria-label={`Color ${i + 1}`}
-              checked={color === option}
-              onChange={() => setColor(option)}
+              aria-label={option.name}
+              checked={color === option.value}
+              onChange={() => setColor(option.value)}
               className="size-6 cursor-pointer appearance-none rounded-full outline-offset-2 checked:outline-2 checked:outline-foreground focus-visible:ring-3 focus-visible:ring-ring"
-              style={{ backgroundColor: option }}
+              style={{ backgroundColor: option.value }}
             />
           ))}
         </div>

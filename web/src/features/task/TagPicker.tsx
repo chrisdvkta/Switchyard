@@ -16,7 +16,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { tagColors } from "@/lib/domain";
+import { nextTagColor } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { can, useCreateTag, useTags } from "@/queries/projects";
 
@@ -42,7 +42,7 @@ export function TagPicker({
 
   const handleCreate = () =>
     createTag.mutate(
-      { name, color: tagColors[tags.length % tagColors.length] ?? "#5B6660" },
+      { name, color: nextTagColor(tags.length) },
       {
         onSuccess: (tag) => {
           setSearch("");

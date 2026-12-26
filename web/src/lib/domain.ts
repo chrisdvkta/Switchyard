@@ -48,16 +48,20 @@ export const roleOptions = assignableRoles.map((role) => ({
 }));
 
 export const tagColors = [
-  "#C8102E",
-  "#D9730D",
-  "#B08900",
-  "#2E7D4F",
-  "#0F7C8A",
-  "#2456C8",
-  "#7A3FB5",
-  "#B0307A",
-  "#5B6660",
+  { name: "Red", value: "#C8102E" },
+  { name: "Orange", value: "#D9730D" },
+  { name: "Ochre", value: "#B08900" },
+  { name: "Green", value: "#2E7D4F" },
+  { name: "Teal", value: "#0F7C8A" },
+  { name: "Blue", value: "#2456C8" },
+  { name: "Violet", value: "#7A3FB5" },
+  { name: "Magenta", value: "#B0307A" },
+  { name: "Slate", value: "#5B6660" },
 ];
+
+/** A different color for each new tag until the palette runs out. */
+export const nextTagColor = (existingTags: number) =>
+  tagColors[existingTags % tagColors.length]?.value ?? "#5B6660";
 
 export const isOverdue = (task: Pick<Task, "dueDate" | "status">) =>
   task.dueDate !== null &&

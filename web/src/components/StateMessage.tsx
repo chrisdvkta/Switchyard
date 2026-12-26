@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { ApiError } from "@/api/client";
+import { ButtonLink } from "@/components/ButtonLink";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -39,11 +41,18 @@ export function ErrorMessage({
   onRetry: () => void;
   className?: string;
 }) {
+  const isMissing = error instanceof ApiError && error.status === 404;
   return (
     <div role="alert" className={className}>
       <StateMessage
-        title="This did not load"
-        action={<Button onClick={onRetry}>Try again</Button>}
+        title={isMissing ? "Nothing here" : "This did not load"}
+        action={
+          isMissing ? (
+            <ButtonLink to="/projects">All projects</ButtonLink>
+          ) : (
+            <Button onClick={onRetry}>Try again</Button>
+          )
+        }
       >
         {error.message}
       </StateMessage>
