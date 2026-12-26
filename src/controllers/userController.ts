@@ -1,67 +1,44 @@
-import type { NextFunction, Request, Response } from "express";
-import { UnauthorizedError } from "../errors/UnauthorizedError";
-import type { UserUpdateInput } from "../schemas/user";
+import type { Request, Response } from "express";
+import { currentUser } from "../middlewares/requireAuth";
+import type {
+  UserParams,
+  UserSearchQuery,
+  UserUpdateInput,
+} from "../schemas/user";
 import { userService } from "../services/userService";
-import type { AuthRequest } from "../types/auth";
-export async function getUserById(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  params: { id: string },
-) {
-  const user = await userService.findUserById(params.id);
-  res.json({ user });
-}
 
-export async function updateUserById(
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction,
-  params: { id: string },
-  body: UserUpdateInput,
-) {
-  if (!req.user) {
-    throw new UnauthorizedError("Missing auth context");
-  }
+export const userController = {
+  async search(
+    { query }: { query: UserSearchQuery },
+    _req: Request,
+    res: Response,
+  ) {
+    res.status(200).json({ users: await userService.search(query) });
+  },
 
-  if (req.user.id !== params.id) {
-    throw new UnauthorizedError("Cannot update another user");
-  }
-  const user = await userService.updateUserById(params.id, body);
-  res.status(200).json({ user });
-}
+  async get({ params }: { params: UserParams }, _req: Request, res: Response) {
+    res.status(200).json({ user: await userService.getProfile(params.userId) });
+  },
 
-export async function deleteUserById(
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction,
-  params: { id: string },
-) {
-  if (!req.user) {
-    throw new UnauthorizedError("Missing auth context");
-  }
-
-  if (req.user.id !== params.id) {
-    throw new UnauthorizedError("Cannot delete another user");
-  }
-  await userService.deleteUserById(params.id);
-  res.sendStatus(204);
-}
-
-export async function searchUsers(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  query: { q: string; limit: number; offset: number },
-) {
-  try {
-    const users = await userService.searchUsers(
-      query.q,
-      query.limit,
-      query.offset,
+  async update(
+    { params, body }: { params: UserParams; body: UserUpdateInput },
+    req: Request,
+    res: Response,
+  ) {
+    const user = await userService.update(
+      params.userId,
+      currentUser(req).id,
+      body,
     );
-    res.status(200).json({ users });
-  } catch (err) {
-    next(err);
-  }
-}
+    res.status(200).json({ user });
+  },
+
+  async delete(
+    { params }: { params: UserParams },
+    req: Request,
+    res: Response,
+  ) {
+    await userService.delete(params.userId, currentUser(req).id);
+    res.sendStatus(204);
+  },
+};

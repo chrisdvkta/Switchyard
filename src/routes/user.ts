@@ -1,34 +1,34 @@
 import { Router } from "express";
-import {
-  deleteUserById,
-  getUserById,
-  searchUsers,
-  updateUserById,
-} from "../controllers/userController";
+import { userController } from "../controllers/userController";
 import { requireAuth } from "../middlewares/requireAuth";
+import { validate } from "../middlewares/validate";
 import {
-  validateParams,
-  validatePatch,
-  validateQuery,
-} from "../middlewares/validate";
-import {
-  userIdSchema,
+  userParamsSchema,
   userSearchSchema,
   userUpdateSchema,
 } from "../schemas/user";
 
 const router = Router();
+router.use(requireAuth);
 
-router.get("/users/:id", validateParams(userIdSchema, getUserById));
+router.get(
+  "/search",
+  validate({ query: userSearchSchema }, userController.search),
+);
+router.get(
+  "/:userId",
+  validate({ params: userParamsSchema }, userController.get),
+);
 router.patch(
-  "/users/:id",
-  requireAuth,
-  validatePatch(userIdSchema, userUpdateSchema, updateUserById),
+  "/:userId",
+  validate(
+    { params: userParamsSchema, body: userUpdateSchema },
+    userController.update,
+  ),
 );
 router.delete(
-  "/users/:id",
-  requireAuth,
-  validateParams(userIdSchema, deleteUserById),
+  "/:userId",
+  validate({ params: userParamsSchema }, userController.delete),
 );
-router.get("/search", validateQuery(userSearchSchema, searchUsers));
+
 export default router;
