@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+.git
+.github
+.codex
+.kilo
+docs
+prisma/generated
+tests
+uploads
+*.md
