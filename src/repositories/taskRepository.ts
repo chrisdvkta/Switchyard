@@ -1,140 +1,68 @@
+import type { Prisma } from "../../prisma/generated/client";
 import { prisma } from "../lib/prisma";
 import type {
-  CommentUpdateInput,
-  TaskCommentInput,
-  TaskInput,
+  TaskCreateInput,
+  TaskListQuery,
   TaskUpdateInput,
 } from "../schemas/task";
+import { taskFilters, taskOrder } from "./taskFilters";
+import { publicUserSelect } from "./userRepository";
 
-type AttachmentMetadata = {
-  fileName: string;
-  mimeType: string;
-  size: number;
-  url: string;
-  storagePath: string;
-  taskId: string;
-  uploaderId: string;
-};
+const taskInclude = {
+  assignee: { select: publicUserSelect },
+  createdBy: { select: publicUserSelect },
+  taskTags: {
+    select: { tag: true },
+    orderBy: { tag: { name: "asc" } },
+  },
+  _count: { select: { comments: true, attachments: true } },
+} satisfies Prisma.TaskInclude;
 
-export class TaskRepository {
-  async create(projectId: string, createdById: string, data: TaskInput) {
+export type TaskWithRelations = Prisma.TaskGetPayload<{
+  include: typeof taskInclude;
+}>;
+
+export const taskRepository = {
+  create(projectId: string, createdById: string, data: TaskCreateInput) {
     return prisma.task.create({
-      data: {
-        title: data.title,
-        priority: data.priority,
-        status: data.status,
-        description: data.description,
-        dueDate: data.dueDate,
-        projectId,
-        createdById,
-        assigneeId: data.assigneeId,
-      },
+      data: { ...data, projectId, createdById },
+      include: taskInclude,
     });
-  }
+  },
 
-  async get(projectId: string) {
+  /** Returns up to `limit + 1` tasks, so the caller can tell if more follow. */
+  findMany(projectId: string, query: TaskListQuery) {
     return prisma.task.findMany({
-      where: {
-        projectId,
-      },
+      where: taskFilters(projectId, query),
+      orderBy: taskOrder(query.sort, query.order),
+      take: query.limit + 1,
+      include: taskInclude,
     });
-  }
+  },
 
-  async getUnique(projectId: string, taskId: string) {
+  findOne(projectId: string, taskId: string) {
     return prisma.task.findFirst({
-      where: {
-        id: taskId,
-        projectId,
-      },
-      include: {
-        assignee: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            avatarUrl: true,
-          },
-        },
-        createdBy: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            avatarUrl: true,
-          },
-        },
-      },
+      where: { id: taskId, projectId },
+      include: taskInclude,
     });
-  }
+  },
 
-  async delete(projectId: string, taskId: string) {
-    return prisma.task.delete({
-      where: {
-        id: taskId,
-        projectId,
-      },
-    });
-  }
-
-  async update(projectId: string, taskId: string, data: TaskUpdateInput) {
-    return prisma.task.update({
-      where: {
-        id: taskId,
-        projectId,
-      },
-      data,
-    });
-  }
-
-  async findById(taskId: string) {
+  findProjectId(taskId: string) {
     return prisma.task.findUnique({
       where: { id: taskId },
       select: { projectId: true },
     });
-  }
+  },
 
-  async createComment(
-    taskId: string,
-    authorId: string,
-    data: TaskCommentInput,
-  ) {
-    return prisma.comment.create({
-      data: {
-        taskId,
-        content: data.content,
-        authorId,
-      },
-      include: {
-        author: { select: { id: true, name: true, avatarUrl: true } },
-      },
+  update(projectId: string, taskId: string, data: TaskUpdateInput) {
+    return prisma.task.update({
+      where: { id: taskId, projectId },
+      data,
+      include: taskInclude,
     });
-  }
+  },
 
-  async getComments(taskId: string) {
-    return prisma.comment.findMany({
-      where: { taskId },
-      include: {
-        author: { select: { id: true, name: true, avatarUrl: true } },
-      },
-      orderBy: { createdAt: "asc" },
-    });
-  }
-
-  async getComment(taskId: string, commentId: string) {
-    return prisma.comment.findFirst({ where: { id: commentId, taskId } });
-  }
-
-  async updateComment(commentId: string, data: CommentUpdateInput) {
-    return prisma.comment.update({ where: { id: commentId }, data });
-  }
-
-  async deleteComment(commentId: string) {
-    return prisma.comment.delete({ where: { id: commentId } });
-  }
-
-  async createAttachment(metadata: AttachmentMetadata) {
-    return prisma.attachment.create({
-      data: metadata,
-    });
-  }
-}
+  async delete(projectId: string, taskId: string) {
+    await prisma.task.delete({ where: { id: taskId, projectId } });
+  },
+};

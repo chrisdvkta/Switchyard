@@ -1,235 +1,106 @@
-import { NotFoundError } from "../errors/NotFoundError";
-import { UnauthorizedError } from "../errors/UnauthorizedError";
-import { TaskRepository } from "../repositories/taskRepository";
+import { NotFoundError, ValidationError } from "../errors";
+import { removeStoredFiles } from "../lib/storage";
+import { realtime } from "../realtime/publisher";
+import { attachmentRepository } from "../repositories/attachmentRepository";
+import { projectRepository } from "../repositories/projectRepository";
+import {
+  type TaskWithRelations,
+  taskRepository,
+} from "../repositories/taskRepository";
 import type {
-  CommentUpdateInput,
-  TaskCommentInput,
-  TaskInput,
+  TaskCreateInput,
+  TaskListQuery,
   TaskUpdateInput,
 } from "../schemas/task";
-import { supabase, supabaseBucket } from "../supabase";
-import { ProjectRepository } from "./../repositories/projectRepository";
-const repository = new TaskRepository();
-const projectRepository = new ProjectRepository();
+import { createTaskCursor } from "../utils/taskCursor";
+import { accessService } from "./accessService";
 
-async function getTaskContext(taskId: string, userId: string) {
-  const task = await repository.findById(taskId);
+/** Hides the join table and count objects from API clients. */
+function toTask({ taskTags, _count, ...task }: TaskWithRelations) {
+  return {
+    ...task,
+    tags: taskTags.map(({ tag }) => tag),
+    commentCount: _count.comments,
+    attachmentCount: _count.attachments,
+  };
+}
+
+async function assertAssignable(projectId: string, assigneeId: string) {
+  if (!(await projectRepository.findMember(projectId, assigneeId))) {
+    throw new ValidationError("The assignee must be a member of the project");
+  }
+}
+
+async function requireTaskInProject(projectId: string, taskId: string) {
+  const task = await taskRepository.findOne(projectId, taskId);
   if (!task) {
     throw new NotFoundError("Task not found");
   }
-
-  const membership = await projectRepository.findProjectMember(
-    task.projectId,
-    userId,
-  );
-  if (!membership) {
-    throw new UnauthorizedError("User not part of the project");
-  }
-
-  return { membership };
+  return task;
 }
 
 export const taskService = {
-  async createTask(projectId: string, userId: string, data: TaskInput) {
-    const callerMembership = await projectRepository.findProjectMember(
-      projectId,
-      userId,
-    );
-    if (!callerMembership) {
-      throw new UnauthorizedError(
-        "Only project members can conduct this operation",
-      );
-    }
-
+  async create(projectId: string, userId: string, data: TaskCreateInput) {
+    await accessService.requireProject(projectId, userId, "task:write");
     if (data.assigneeId) {
-      const assigneMembership = await projectRepository.findProjectMember(
-        projectId,
-        data.assigneeId,
-      );
-
-      if (!assigneMembership) {
-        throw new UnauthorizedError("Not a member of project.");
-      }
+      await assertAssignable(projectId, data.assigneeId);
     }
-    return await repository.create(projectId, userId, data);
+
+    const task = await taskRepository.create(projectId, userId, data);
+    realtime.publish("task:created", { projectId, taskId: task.id });
+    return toTask(task);
   },
 
-  async getTasks(projectId: string, memberId: string) {
-    const membership = await projectRepository.findProjectMember(
-      projectId,
-      memberId,
-    );
+  async list(projectId: string, userId: string, query: TaskListQuery) {
+    await accessService.requireProject(projectId, userId);
 
-    if (!membership) {
-      throw new UnauthorizedError("User not part of project");
-    }
+    const found = await taskRepository.findMany(projectId, query);
+    const page = found.slice(0, query.limit);
+    const last = page.at(-1);
+    const hasMore = found.length > page.length;
 
-    const tasks = await repository.get(projectId);
-
-    return tasks;
+    return {
+      tasks: page.map(toTask),
+      nextCursor: hasMore && last ? createTaskCursor(last, query.sort) : null,
+    };
   },
 
-  async getUnique(projectId: string, taskId: string, memberId: string) {
-    const membership = await projectRepository.findProjectMember(
-      projectId,
-      memberId,
-    );
-
-    if (!membership) {
-      throw new UnauthorizedError("User not part of project");
-    }
-
-    const task = await repository.getUnique(projectId, taskId);
-
-    if (!task) {
-      throw new NotFoundError("Task not found");
-    }
-
-    return task;
-  },
-
-  async delete(projectId: string, taskId: string, memberId: string) {
-    const membership = await projectRepository.findProjectMember(
-      projectId,
-      memberId,
-    );
-
-    if (!membership) {
-      throw new UnauthorizedError("User not part of project");
-    }
-
-    if (membership.role !== "OWNER" && membership.role !== "ADMIN") {
-      throw new UnauthorizedError("Only owners and admins can delete tasks");
-    }
-
-    const task = await repository.getUnique(projectId, taskId);
-    if (!task) {
-      throw new NotFoundError("Task not found");
-    }
-
-    return await repository.delete(projectId, taskId);
+  async get(projectId: string, taskId: string, userId: string) {
+    await accessService.requireProject(projectId, userId);
+    return toTask(await requireTaskInProject(projectId, taskId));
   },
 
   async update(
     projectId: string,
     taskId: string,
-    ownerId: string,
+    userId: string,
     data: TaskUpdateInput,
   ) {
-    const projectMembership = await projectRepository.findProjectMember(
-      projectId,
-      ownerId,
-    );
-
-    if (!projectMembership) {
-      throw new UnauthorizedError("User not part of project");
-    }
-
-    if (
-      projectMembership.role !== "OWNER" &&
-      projectMembership.role !== "ADMIN"
-    ) {
-      throw new UnauthorizedError("Only owners and admins can delete tasks");
-    }
-
-    const task = await repository.getUnique(projectId, taskId);
-    if (!task) {
-      throw new NotFoundError("Task not found.");
-    }
-
+    await accessService.requireProject(projectId, userId, "task:write");
+    const previous = await requireTaskInProject(projectId, taskId);
     if (data.assigneeId) {
-      const assigneeMembership = await projectRepository.findProjectMember(
+      await assertAssignable(projectId, data.assigneeId);
+    }
+
+    const task = await taskRepository.update(projectId, taskId, data);
+    realtime.publish("task:updated", { projectId, taskId });
+    if (task.assigneeId !== previous.assigneeId) {
+      realtime.publish("task:assigned", {
         projectId,
-        data.assigneeId,
-      );
-      if (!assigneeMembership) {
-        throw new UnauthorizedError("Assignee is not part of this project");
-      }
-    }
-
-    return repository.update(projectId, taskId, data);
-  },
-
-  async createComment(taskId: string, userId: string, data: TaskCommentInput) {
-    await getTaskContext(taskId, userId);
-    return repository.createComment(taskId, userId, data);
-  },
-
-  async getComments(taskId: string, userId: string) {
-    await getTaskContext(taskId, userId);
-    return repository.getComments(taskId);
-  },
-
-  async updateComment(
-    taskId: string,
-    commentId: string,
-    userId: string,
-    data: CommentUpdateInput,
-  ) {
-    await getTaskContext(taskId, userId);
-    const comment = await repository.getComment(taskId, commentId);
-    if (!comment) {
-      throw new NotFoundError("Comment not found");
-    }
-    if (comment.authorId !== userId) {
-      throw new UnauthorizedError("Only the author can update this comment");
-    }
-    return repository.updateComment(commentId, data);
-  },
-
-  async deleteComment(taskId: string, commentId: string, userId: string) {
-    const { membership } = await getTaskContext(taskId, userId);
-    const comment = await repository.getComment(taskId, commentId);
-    if (!comment) {
-      throw new NotFoundError("Comment not found");
-    }
-    if (
-      comment.authorId !== userId &&
-      membership.role !== "OWNER" &&
-      membership.role !== "ADMIN"
-    ) {
-      throw new UnauthorizedError("Not allowed to delete this comment");
-    }
-    await repository.deleteComment(commentId);
-  },
-
-  async attachToTask(
-    taskId: string,
-    memberId: string,
-    file: Express.Multer.File,
-  ) {
-    await getTaskContext(taskId, memberId);
-
-    const storagePath = `tasks/${taskId}/${crypto.randomUUID()}`;
-
-    const { error } = await supabase.storage
-      .from(supabaseBucket)
-      .upload(storagePath, file.buffer, {
-        contentType: file.mimetype,
-        upsert: false,
+        taskId,
+        assigneeId: task.assigneeId,
       });
-    if (error) {
-      throw new Error("Could not upload attachment");
     }
+    return toTask(task);
+  },
 
-    const { data: publicUrl } = supabase.storage
-      .from(supabaseBucket)
-      .getPublicUrl(storagePath);
+  async delete(projectId: string, taskId: string, userId: string) {
+    await accessService.requireProject(projectId, userId, "task:delete");
+    await requireTaskInProject(projectId, taskId);
 
-    const metadata = {
-      fileName: file.originalname,
-      mimeType: file.mimetype,
-      size: file.size,
-      url: publicUrl.publicUrl,
-      storagePath,
-      taskId,
-      uploaderId: memberId,
-    };
-    try {
-      return await repository.createAttachment(metadata);
-    } catch (error) {
-      await supabase.storage.from(supabaseBucket).remove([storagePath]);
-      throw error;
-    }
+    const files = await attachmentRepository.findPathsByTask(taskId);
+    await taskRepository.delete(projectId, taskId);
+    realtime.publish("task:deleted", { projectId, taskId });
+    await removeStoredFiles(files);
   },
 };
