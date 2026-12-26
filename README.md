@@ -4,6 +4,8 @@ A live project board for small teams, in the spirit of Linear and Trello. A proj
 is a switchyard: each status is a track, each task is a wagon, and when a teammate
 moves a task you see it roll.
 
+![Landing page: the headline "Get every task on the right track" above a 3D switchyard with coloured wagons](docs/images/landing.png)
+
 ## What it does
 
 - **Projects** with members and four roles: owner, admin, member and viewer.
@@ -13,6 +15,22 @@ moves a task you see it roll.
 - **Comments and files** (images and PDFs) on every task.
 - **Live updates**: changes by others appear without a reload.
 - **Accounts** with a profile, and sessions that can be revoked.
+
+**Board.** Drag a task to another track, with the mouse, by touch or with the keyboard.
+
+![Board view with four columns of task cards: to do, in progress, in review and done](docs/images/board.png)
+
+**Yard.** The same tasks in 3D. The colour of a wagon is its priority.
+
+![Yard view: four railway tracks with a wagon for each task, one showing its title](docs/images/yard.png)
+
+**Task.** Details, tags, description, files and comments in one panel.
+
+![Task panel with status, priority, assignee, due date, tags, description and comments](docs/images/task.png)
+
+| List | Dark theme |
+| ---- | ---------- |
+| ![List view with one row for each task](docs/images/list.png) | ![Board view in the dark theme](docs/images/board-dark.png) |
 
 ## Architecture
 
