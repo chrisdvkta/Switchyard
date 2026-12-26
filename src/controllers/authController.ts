@@ -1,73 +1,73 @@
-import type { NextFunction, Request, Response } from "express";
-import { UnauthorizedError } from "../errors/UnauthorizedError";
-import type { LoginInput, RefreshInput, RegisterInput } from "../schemas/auth";
-import { authService } from "../services/authService";
-import type { AuthRequest } from "../types/auth";
+import type { CookieOptions, Request, Response } from "express";
+import { env, isProduction } from "../config/env";
+import { UnauthorizedError } from "../errors";
+import { currentUser } from "../middlewares/requireAuth";
+import type { LoginInput, RegisterInput } from "../schemas/auth";
+import {
+  authService,
+  type ClientInfo,
+  type Session,
+} from "../services/authService";
 
-export async function register(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  body: RegisterInput,
-) {
-  try {
+const REFRESH_COOKIE = "refresh_token";
+
+const refreshCookieOptions: CookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: "strict",
+  path: "/api/auth",
+};
+
+function clientInfo(req: Request): ClientInfo {
+  return { userAgent: req.get("user-agent"), ipAddress: req.ip };
+}
+
+function sendSession(res: Response, session: Session) {
+  res.cookie(REFRESH_COOKIE, session.refreshToken, {
+    ...refreshCookieOptions,
+    maxAge: env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+  });
+  res.status(200).json({ accessToken: session.accessToken });
+}
+
+function readRefreshToken(req: Request): string | undefined {
+  const token: unknown = req.cookies[REFRESH_COOKIE];
+  return typeof token === "string" ? token : undefined;
+}
+
+export const authController = {
+  async register(
+    { body }: { body: RegisterInput },
+    _req: Request,
+    res: Response,
+  ) {
     const user = await authService.register(body);
     res.status(201).json({ user });
-  } catch (err) {
-    next(err);
-  }
-}
-export async function login(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  body: LoginInput,
-) {
-  try {
-    const result = await authService.login(body);
-    res.status(200).json(result);
-  } catch (err) {
-    next(err);
-  }
-}
+  },
 
-export async function refresh(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  body: RefreshInput,
-) {
-  try {
-    const result = await authService.validateRefreshToken(body);
-    res.status(200).json(result);
-  } catch (err) {
-    next(err);
-  }
-}
+  async login({ body }: { body: LoginInput }, req: Request, res: Response) {
+    sendSession(res, await authService.login(body, clientInfo(req)));
+  },
 
-export async function logout(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-  body: RefreshInput,
-) {
-  try {
-    await authService.logout(body);
-    res.status(200).json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function me(req: AuthRequest, res: Response, next: NextFunction) {
-  try {
-    if (!req.user) {
-      throw new UnauthorizedError("User missing from auth context");
+  async refresh(req: Request, res: Response) {
+    const token = readRefreshToken(req);
+    if (!token) {
+      throw new UnauthorizedError("No active session");
     }
+    sendSession(res, await authService.refresh(token, clientInfo(req)));
+  },
 
-    const user = await authService.me(req.user.id);
-    res.json({ user });
-  } catch (err) {
-    next(err);
-  }
-}
+  async logout(req: Request, res: Response) {
+    const token = readRefreshToken(req);
+    if (token) {
+      await authService.logout(token);
+    }
+    res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+    res.sendStatus(204);
+  },
+
+  async me(req: Request, res: Response) {
+    const user = await authService.me(currentUser(req).id);
+    res.status(200).json({ user });
+  },
+};

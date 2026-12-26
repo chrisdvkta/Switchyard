@@ -1,142 +1,114 @@
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
-import { ConflictError } from "../errors/ConflictError";
-import { UnauthorizedError } from "../errors/UnauthorizedError";
-import { AuthRepository } from "../repositories/authRepository";
-import type { LoginInput, RefreshInput, RegisterInput } from "../schemas/auth";
-const repository = new AuthRepository();
+import { env } from "../config/env";
+import { ConflictError, UnauthorizedError } from "../errors";
+import {
+  authRepository,
+  type NewRefreshToken,
+} from "../repositories/authRepository";
+import { userRepository } from "../repositories/userRepository";
+import type { LoginInput, RegisterInput } from "../schemas/auth";
+import {
+  generateRefreshToken,
+  hashRefreshToken,
+  signAccessToken,
+} from "../utils/tokens";
+
+const DAY_IN_MS = 24 * 60 * 60 * 1000;
+
+// Two tabs, or a reload while a refresh is in flight, can legitimately send the
+// same token twice. After this window a second use means the token was stolen.
+const REUSE_GRACE_MS = 10_000;
+
+// Compared against when the email is unknown, so both failures take equally long.
+const dummyPasswordHash = bcrypt.hashSync("unknown-user", env.BCRYPT_ROUNDS);
+
+export type ClientInfo = { userAgent?: string; ipAddress?: string };
+export type Session = { accessToken: string; refreshToken: string };
+
+function newRefreshToken(
+  userId: string,
+  client: ClientInfo,
+): { token: string; record: NewRefreshToken } {
+  const token = generateRefreshToken();
+  return {
+    token,
+    record: {
+      tokenHash: hashRefreshToken(token),
+      userId,
+      expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * DAY_IN_MS),
+      ...client,
+    },
+  };
+}
 
 export const authService = {
   async register(input: RegisterInput) {
-    const existingUser = await repository.findUserByEmail(input.email);
-
-    if (existingUser) {
-      throw new ConflictError("user already exists");
+    if (await userRepository.findByEmail(input.email)) {
+      throw new ConflictError("An account with this email already exists");
     }
 
-    const passwordHash = await bcrypt.hash(input.password, 10);
-
-    const user = await repository.createUser({
-      email: input.email,
+    const passwordHash = await bcrypt.hash(input.password, env.BCRYPT_ROUNDS);
+    return userRepository.create({
       name: input.name,
+      email: input.email,
       passwordHash,
     });
-
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-      createdAt: user.createdAt,
-    };
   },
 
-  async login(input: LoginInput) {
-    const existingUser = await repository.findUserByEmail(input.email);
-
-    if (!existingUser) {
-      throw new UnauthorizedError("User doesn't exist");
-    }
-
+  async login(input: LoginInput, client: ClientInfo): Promise<Session> {
+    const user = await userRepository.findByEmail(input.email);
     const passwordMatches = await bcrypt.compare(
       input.password,
-      existingUser.passwordHash,
+      user?.passwordHash ?? dummyPasswordHash,
     );
-    if (!passwordMatches) throw new UnauthorizedError("Passwords do not match");
+    if (!user || !passwordMatches) {
+      throw new UnauthorizedError("Incorrect email or password");
+    }
 
-    const accessSecretKey = process.env.JWT_SECRET_ACCESS_TOKEN;
+    await authRepository.deleteExpiredRefreshTokens(user.id);
+    const { token, record } = newRefreshToken(user.id, client);
+    await authRepository.createRefreshToken(record);
+    return { accessToken: signAccessToken(user.id), refreshToken: token };
+  },
 
-    const accessToken = jwt.sign(
-      { id: existingUser.id, email: existingUser.email },
-      accessSecretKey!,
-      { expiresIn: "1d" },
+  async refresh(refreshToken: string, client: ClientInfo): Promise<Session> {
+    const stored = await authRepository.findRefreshToken(
+      hashRefreshToken(refreshToken),
     );
+    if (!stored || stored.expiresAt <= new Date()) {
+      throw new UnauthorizedError("Session expired, sign in again");
+    }
 
-    const refreshSecretKey = process.env.JWT_SECRET_REFRESH_TOKEN;
-    const refreshToken = jwt.sign({ id: existingUser.id }, refreshSecretKey!, {
-      expiresIn: "30d",
-    });
+    if (stored.revokedAt) {
+      const wasRotated = stored.replacedByTokenId !== null;
+      const inGrace = Date.now() - stored.revokedAt.getTime() < REUSE_GRACE_MS;
+      if (wasRotated && !inGrace) {
+        await authRepository.revokeAllRefreshTokens(stored.userId);
+      }
+      if (!wasRotated || !inGrace) {
+        throw new UnauthorizedError("Session expired, sign in again");
+      }
+    }
 
-    await repository.createRefreshToken({
-      token: refreshToken,
-      userId: existingUser.id,
-      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    });
-
+    const { token, record } = newRefreshToken(stored.userId, client);
+    if (!(await authRepository.rotateRefreshToken(stored.id, record))) {
+      throw new UnauthorizedError("Session expired, sign in again");
+    }
     return {
-      accessToken,
-      refreshToken,
+      accessToken: signAccessToken(stored.userId),
+      refreshToken: token,
     };
   },
 
-  async validateRefreshToken(input: RefreshInput) {
-    const storedToken = await repository.findRefreshToken(input.refreshToken);
-
-    if (!storedToken) {
-      throw new UnauthorizedError("Refresh token not found.");
-    }
-
-    if (storedToken.expiresAt < new Date()) {
-      await repository.deleteRefreshToken(input.refreshToken);
-      throw new UnauthorizedError("Refresh token expired");
-    }
-
-    const payload = jwt.verify(
-      input.refreshToken,
-      process.env.JWT_SECRET_REFRESH_TOKEN!,
-    ) as { id: string };
-
-    const user = await repository.findUserById(payload.id);
-
-    if (!user) {
-      throw new UnauthorizedError("User not found");
-    }
-
-    await repository.deleteRefreshToken(input.refreshToken);
-
-    const newRefreshToken = jwt.sign(
-      { id: user.id },
-      process.env.JWT_SECRET_REFRESH_TOKEN!,
-      { expiresIn: "30d" },
-    );
-    const accessToken = jwt.sign(
-      { id: user.id, email: user.email },
-      process.env.JWT_SECRET_ACCESS_TOKEN!,
-      { expiresIn: "1d" },
-    );
-
-    await repository.createRefreshToken({
-      token: newRefreshToken,
-      userId: user.id,
-      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-    });
-
-    return {
-      accessToken: accessToken,
-      refreshToken: newRefreshToken,
-    };
+  async logout(refreshToken: string) {
+    await authRepository.revokeRefreshToken(hashRefreshToken(refreshToken));
   },
 
   async me(userId: string) {
-    const user = await repository.findUserById(userId);
+    const user = await userRepository.findAccount(userId);
     if (!user) {
-      throw new UnauthorizedError("User not found");
+      throw new UnauthorizedError("This account no longer exists");
     }
-
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      avatarUrl: user.avatarUrl,
-      createdAt: user.createdAt,
-    };
-  },
-
-  async logout(input: RefreshInput) {
-    const storedToken = await repository.findRefreshToken(input.refreshToken);
-    if (!storedToken) {
-      throw new UnauthorizedError("Refresh token not found");
-    }
-    await repository.deleteRefreshToken(input.refreshToken);
+    return user;
   },
 };
