@@ -27,6 +27,8 @@ type BoardViewProps = {
   projectId: string;
   tasks: Task[];
   canEdit: boolean;
+  /** The server has more tasks than the ones given. */
+  hasMore: boolean;
   onOpenTask: (taskId: string) => void;
   onAddTask: (status: Status) => void;
 };
@@ -47,6 +49,7 @@ export function BoardView({
   projectId,
   tasks,
   canEdit,
+  hasMore,
   onOpenTask,
   onAddTask,
 }: BoardViewProps) {
@@ -118,6 +121,7 @@ export function BoardView({
               key={status}
               status={status}
               tasks={columnTasks}
+              count={`${columnTasks.length}${hasMore ? "+" : ""}`}
               isFirst={i === 0}
               isLast={i === statuses.length - 1}
               onAdd={canEdit ? () => onAddTask(status) : undefined}
@@ -150,6 +154,7 @@ export function BoardView({
 function BoardColumn({
   status,
   tasks,
+  count,
   isFirst,
   isLast,
   onAdd,
@@ -157,6 +162,7 @@ function BoardColumn({
 }: {
   status: Status;
   tasks: Task[];
+  count: string;
   isFirst: boolean;
   isLast: boolean;
   onAdd?: () => void;
@@ -168,14 +174,14 @@ function BoardColumn({
   return (
     <section
       ref={setNodeRef}
-      aria-label={`${label}, ${tasks.length} tasks`}
+      aria-label={`${label}, ${count} tasks`}
       className="flex w-[82vw] max-w-sm shrink-0 snap-start flex-col sm:w-72 sm:max-w-none lg:w-auto lg:min-w-60 lg:flex-1"
     >
       <div className="flex h-10 items-center gap-2 pr-2">
         <StatusGlyph status={status} />
         <h2 className="pt-0.5 font-bold">{label}</h2>
         <span className="pt-0.5 font-mono text-sm text-muted-foreground tabular-nums">
-          {tasks.length}
+          {count}
         </span>
         {onAdd ? (
           <Button

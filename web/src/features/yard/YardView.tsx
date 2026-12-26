@@ -11,9 +11,12 @@ type Hover = { id: string; x: number; y: number };
 
 export default function YardView({
   tasks,
+  hasMore,
   onOpenTask,
 }: {
   tasks: Task[];
+  /** The server has more tasks than the ones given. */
+  hasMore: boolean;
   onOpenTask: (taskId: string) => void;
 }) {
   const [hover, setHover] = useState<Hover | null>(null);
@@ -65,6 +68,7 @@ export default function YardView({
               <span className="pt-0.5">{statusLabels[status]}</span>
               <span className="ml-auto pl-4 font-mono tabular-nums">
                 {count}
+                {hasMore ? "+" : ""}
               </span>
               {count > TRACK_CAPACITY ? (
                 <span className="text-board-muted">

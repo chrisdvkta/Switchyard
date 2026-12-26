@@ -112,6 +112,7 @@ function ProjectWorkspace({ project }: { project: Project }) {
             {...shared}
             projectId={project.id}
             canEdit={canEdit}
+            hasMore={taskQuery.hasNextPage}
             onAddTask={setNewTaskStatus}
           />
         );
@@ -120,7 +121,7 @@ function ProjectWorkspace({ project }: { project: Project }) {
       case "yard":
         return (
           <Suspense fallback={<TasksSkeleton />}>
-            <YardView {...shared} />
+            <YardView {...shared} hasMore={taskQuery.hasNextPage} />
           </Suspense>
         );
     }
