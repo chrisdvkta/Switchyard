@@ -32,3 +32,14 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # Finder (MacOS) folder config
 .DS_Store
+
+# generated Prisma client (bun install recreates it)
+prisma/generated
+
+# files uploaded with the local storage driver
+uploads
+
+# local agent tooling
+.codex
+.kilo
+codex-mentor.md

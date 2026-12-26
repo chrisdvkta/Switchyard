@@ -1,114 +1,57 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import type { ZodType, infer as zinfer } from "zod";
+import type { ZodType, z } from "zod";
+import { ValidationError } from "../errors";
+import { asyncHandler } from "../utils/asyncHandler";
 
-type ValidatedHandler<T> = (
+type RequestPart = "params" | "query" | "body";
+type RequestSchemas = Partial<Record<RequestPart, ZodType>>;
+
+type ValidatedInput<TSchemas extends RequestSchemas> = {
+  [Part in keyof TSchemas]: TSchemas[Part] extends ZodType
+    ? z.output<TSchemas[Part]>
+    : never;
+};
+
+type ValidatedHandler<TSchemas extends RequestSchemas> = (
+  input: ValidatedInput<TSchemas>,
   req: Request,
   res: Response,
   next: NextFunction,
-  data: T,
-) => void | Promise<void>;
+) => Promise<void>;
 
-export function validateBody<TSchema extends ZodType>(
-  schema: TSchema,
-  handler: ValidatedHandler<zinfer<TSchema>>,
+/**
+ * Parses the request with the given schemas and calls the controller with the
+ * typed result. All problems are reported together in one 422 response.
+ */
+export function validate<TSchemas extends RequestSchemas>(
+  schemas: TSchemas,
+  handler: ValidatedHandler<TSchemas>,
 ): RequestHandler {
-  return async (req, res, next) => {
-    const parsed = schema.safeParse(req.body);
+  return asyncHandler(async (req, res, next) => {
+    const input: Partial<Record<RequestPart, unknown>> = {};
+    const issues: { path: string; message: string }[] = [];
 
-    if (!parsed.success) {
-      res.status(400).json({
-        error: "validation error",
-        issues: parsed.error.issues,
-      });
-      return;
+    for (const part of ["params", "query", "body"] as const) {
+      const schema = schemas[part];
+      if (!schema) continue;
+
+      const parsed = schema.safeParse(req[part]);
+      if (parsed.success) {
+        input[part] = parsed.data;
+        continue;
+      }
+      for (const issue of parsed.error.issues) {
+        issues.push({
+          path: [part, ...issue.path].join("."),
+          message: issue.message,
+        });
+      }
     }
 
-    try {
-      await handler(req, res, next, parsed.data);
-    } catch (error) {
-      next(error);
-    }
-  };
-}
-
-export function validateParams<TSchema extends ZodType>(
-  schema: TSchema,
-  handler: ValidatedHandler<zinfer<TSchema>>,
-): RequestHandler {
-  return async (req, res, next) => {
-    const parsed = schema.safeParse(req.params);
-
-    if (!parsed.success) {
-      res.status(400).json({
-        error: "validation error",
-        issues: parsed.error.issues,
-      });
-      return;
+    if (issues.length > 0) {
+      throw new ValidationError("Validation failed", issues);
     }
 
-    try {
-      await handler(req, res, next, parsed.data);
-    } catch (error) {
-      next(error);
-    }
-  };
-}
-
-export function validatePatch<
-  TParamsSchema extends ZodType,
-  TBodySchema extends ZodType,
->(
-  paramsSchema: TParamsSchema,
-  bodySchema: TBodySchema,
-  handler: (
-    req: Request,
-    res: Response,
-    next: NextFunction,
-    params: zinfer<TParamsSchema>,
-    body: zinfer<TBodySchema>,
-  ) => void | Promise<void>,
-): RequestHandler {
-  return async (req, res, next) => {
-    const parsedParams = paramsSchema.safeParse(req.params);
-    const parsedBody = bodySchema.safeParse(req.body);
-    if (!parsedParams.success || !parsedBody.success) {
-      res.status(400).json({
-        error: "validation error",
-        issues: {
-          params: parsedParams.success ? undefined : parsedParams.error.issues,
-          body: parsedBody.success ? undefined : parsedBody.error.issues,
-        },
-      });
-      return;
-    }
-
-    try {
-      await handler(req, res, next, parsedParams.data, parsedBody.data);
-    } catch (err) {
-      next(err);
-    }
-  };
-}
-
-export function validateQuery<TSchema extends ZodType>(
-  schema: TSchema,
-  handler: ValidatedHandler<zinfer<TSchema>>,
-): RequestHandler {
-  return async (req, res, next) => {
-    const parsed = schema.safeParse(req.query);
-
-    if (!parsed.success) {
-      res.status(400).json({
-        error: "validation error",
-        issues: parsed.error.issues,
-      });
-      return;
-    }
-
-    try {
-      await handler(req, res, next, parsed.data);
-    } catch (error) {
-      next(error);
-    }
-  };
+    await handler(input as ValidatedInput<TSchemas>, req, res, next);
+  });
 }

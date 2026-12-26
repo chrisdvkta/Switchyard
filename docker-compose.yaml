@@ -11,6 +11,35 @@ services:
       POSTGRES_DB: tasks
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "tasks"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The whole app on http://localhost:3000. For development, start only the
+  # database with `docker compose up -d postgres`.
+  app:
+    build:
+      context: .
+      args:
+        VITE_DEMO_EMAIL: demo@example.com
+        VITE_DEMO_PASSWORD: switchyard-demo
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/tasks
+      # Not JWT_SECRET_ACCESS_TOKEN, so that a .env meant for `bun run dev`
+      # does not end up in the container. Set your own when others can reach it.
+      JWT_SECRET_ACCESS_TOKEN: ${COMPOSE_JWT_SECRET:-only-for-docker-compose-on-this-machine}
+      STORAGE_DRIVER: local
+    volumes:
+      - uploads:/app/uploads
 
 volumes:
   postgres_data:
+  uploads:

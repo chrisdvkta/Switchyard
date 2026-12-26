@@ -1,21 +1,27 @@
-import express from "express";
-import {
-  login,
-  logout,
-  me,
-  refresh,
-  register,
-} from "../controllers/authController";
+import { type RequestHandler, Router } from "express";
+import { authController } from "../controllers/authController";
 import { requireAuth } from "../middlewares/requireAuth";
-import { validateBody } from "../middlewares/validate";
-import { loginSchema, refreshSchema, registerSchema } from "../schemas/auth";
+import { validate } from "../middlewares/validate";
+import { loginSchema, registerSchema } from "../schemas/auth";
+import { asyncHandler } from "../utils/asyncHandler";
 
-const router = express.Router();
+/** `credentialLimiter` protects the routes where passwords can be guessed. */
+export function createAuthRouter(credentialLimiter: RequestHandler) {
+  const router = Router();
 
-router.get("/me", requireAuth, me);
-router.post("/register", validateBody(registerSchema, register));
-router.post("/login", validateBody(loginSchema, login));
-router.post("/refresh", validateBody(refreshSchema, refresh));
-router.post("/logout", validateBody(refreshSchema, logout));
+  router.post(
+    "/register",
+    credentialLimiter,
+    validate({ body: registerSchema }, authController.register),
+  );
+  router.post(
+    "/login",
+    credentialLimiter,
+    validate({ body: loginSchema }, authController.login),
+  );
+  router.post("/refresh", asyncHandler(authController.refresh));
+  router.post("/logout", asyncHandler(authController.logout));
+  router.get("/me", requireAuth, asyncHandler(authController.me));
 
-export default router;
+  return router;
+}

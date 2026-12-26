@@ -1,54 +1,74 @@
 import { Router } from "express";
-import {
-  attachToTask,
-  createTask,
-  deleteTask,
-  getTasks,
-  getUniqueTask,
-  updateTask,
-} from "../controllers/taskController";
-import { upload } from "../lib/multer";
+import { attachmentController } from "../controllers/attachmentController";
+import { commentController } from "../controllers/commentController";
+import { tagController } from "../controllers/tagController";
 import { requireAuth } from "../middlewares/requireAuth";
-import { validateParams, validatePatch } from "../middlewares/validate";
-import { projectIdParamSchema } from "../schemas/project";
-import {
-  taskIdSchema,
-  taskParamsSchema,
-  taskSchema,
-  taskUpdateSchema,
-} from "../schemas/task";
+import { uploadSingleFile } from "../middlewares/upload";
+import { validate } from "../middlewares/validate";
+import { attachmentParamsSchema } from "../schemas/attachment";
+import { commentBodySchema, commentParamsSchema } from "../schemas/comment";
+import { taskTagParamsSchema } from "../schemas/tag";
+import { taskIdParamsSchema } from "../schemas/task";
 
-const router = Router({ mergeParams: true });
+/** Resources that belong to one task. Tasks themselves live under projects. */
+const router = Router();
+router.use(requireAuth);
 
+// Comments
 router.post(
-  "/",
-  requireAuth,
-  validatePatch(projectIdParamSchema, taskSchema, createTask),
+  "/:taskId/comments",
+  validate(
+    { params: taskIdParamsSchema, body: commentBodySchema },
+    commentController.create,
+  ),
 );
-
-router.get("/", requireAuth, validateParams(projectIdParamSchema, getTasks));
 router.get(
-  "/:taskId",
-  requireAuth,
-  validateParams(taskParamsSchema, getUniqueTask),
+  "/:taskId/comments",
+  validate({ params: taskIdParamsSchema }, commentController.list),
+);
+router.patch(
+  "/:taskId/comments/:commentId",
+  validate(
+    { params: commentParamsSchema, body: commentBodySchema },
+    commentController.update,
+  ),
 );
 router.delete(
-  "/:taskId",
-  requireAuth,
-  validateParams(taskParamsSchema, deleteTask),
+  "/:taskId/comments/:commentId",
+  validate({ params: commentParamsSchema }, commentController.delete),
 );
 
-router.patch(
-  "/:taskId",
-  requireAuth,
-  validatePatch(taskParamsSchema, taskUpdateSchema, updateTask),
-);
-
+// Attachments
 router.post(
   "/:taskId/attachments",
-  requireAuth,
-  upload.single("file"),
-  validateParams(taskIdSchema, attachToTask),
+  validate(
+    { params: taskIdParamsSchema },
+    attachmentController.authorizeUpload,
+  ),
+  uploadSingleFile,
+  validate({ params: taskIdParamsSchema }, attachmentController.create),
+);
+router.get(
+  "/:taskId/attachments",
+  validate({ params: taskIdParamsSchema }, attachmentController.list),
+);
+router.get(
+  "/:taskId/attachments/:attachmentId/download",
+  validate({ params: attachmentParamsSchema }, attachmentController.download),
+);
+router.delete(
+  "/:taskId/attachments/:attachmentId",
+  validate({ params: attachmentParamsSchema }, attachmentController.delete),
+);
+
+// Tags
+router.post(
+  "/:taskId/tags/:tagId",
+  validate({ params: taskTagParamsSchema }, tagController.attach),
+);
+router.delete(
+  "/:taskId/tags/:tagId",
+  validate({ params: taskTagParamsSchema }, tagController.detach),
 );
 
 export default router;

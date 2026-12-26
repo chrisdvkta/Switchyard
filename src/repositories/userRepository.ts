@@ -1,63 +1,63 @@
+import type { Prisma } from "../../prisma/generated/client";
 import { prisma } from "../lib/prisma";
-import type { UserUpdateInput } from "../schemas/user";
+import type { UserSearchQuery, UserUpdateInput } from "../schemas/user";
 
-export class UserRepository {
-  async findUserById(id: string) {
+/** What any signed-in user may see about someone else. */
+export const publicUserSelect = {
+  id: true,
+  name: true,
+  avatarUrl: true,
+} satisfies Prisma.UserSelect;
+
+/** What users may see about themselves. The password hash is never selected. */
+const accountSelect = {
+  ...publicUserSelect,
+  email: true,
+  createdAt: true,
+} satisfies Prisma.UserSelect;
+
+export const userRepository = {
+  /** Includes the password hash: only for checking credentials. */
+  findByEmail(email: string) {
+    return prisma.user.findUnique({ where: { email } });
+  },
+
+  findAccount(id: string) {
+    return prisma.user.findUnique({ where: { id }, select: accountSelect });
+  },
+
+  findProfile(id: string) {
     return prisma.user.findUnique({
       where: { id },
+      select: { ...publicUserSelect, createdAt: true },
     });
-  }
+  },
 
-  async updateUser(id: string, data: UserUpdateInput) {
-    const updateData: {
-      name?: string;
-      avatarUrl?: string | null;
-    } = {};
+  create(data: { email: string; name: string; passwordHash: string }) {
+    return prisma.user.create({ data, select: accountSelect });
+  },
 
-    if (data.name !== undefined) {
-      updateData.name = data.name;
-    }
+  update(id: string, data: UserUpdateInput) {
+    return prisma.user.update({ where: { id }, data, select: accountSelect });
+  },
 
-    if (data.avatarUrl !== undefined) {
-      updateData.avatarUrl = data.avatarUrl;
-    }
+  async delete(id: string) {
+    await prisma.user.delete({ where: { id } });
+  },
 
-    return prisma.user.update({
-      where: {
-        id,
-      },
-      data: updateData,
-    });
-  }
-
-  async deleteRefreshTokenByUserId(userId: string) {
-    return prisma.refreshToken.deleteMany({ where: { userId } });
-  }
-
-  async deleteUser(id: string) {
-    return prisma.user.delete({
-      where: {
-        id,
-      },
-    });
-  }
-
-  async searchUsers(query: string, limit: number, offset: number) {
+  /** Emails only match in full, so search cannot be used to harvest them. */
+  search({ q, limit, offset }: UserSearchQuery) {
     return prisma.user.findMany({
       where: {
         OR: [
-          { name: { contains: query, mode: "insensitive" } },
-          { email: { contains: query, mode: "insensitive" } },
+          { name: { contains: q, mode: "insensitive" } },
+          { email: q.toLowerCase() },
         ],
       },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        avatarUrl: true,
-      },
+      select: publicUserSelect,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
       take: limit,
       skip: offset,
     });
-  }
-}
+  },
+};

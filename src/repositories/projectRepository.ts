@@ -1,142 +1,110 @@
+import type { Prisma } from "../../prisma/generated/client";
 import { prisma } from "../lib/prisma";
 import type {
-  ProjectMemberRoleInput,
+  AssignableRole,
+  ProjectCreateInput,
   ProjectUpdateInput,
 } from "../schemas/project";
+import { publicUserSelect } from "./userRepository";
 
-export class ProjectRepository {
-  async create(name: string, userId: string, description?: string) {
-    return prisma.$transaction(async (tx) => {
-      const project = await tx.project.create({
-        data: {
-          name,
-          description,
-          ownerId: userId,
-        },
-      });
+/** Members of the same project may see each other's email address. */
+const memberSelect = {
+  userId: true,
+  role: true,
+  user: { select: { ...publicUserSelect, email: true } },
+} satisfies Prisma.ProjectMemberSelect;
 
-      await tx.projectMember.create({
-        data: {
-          projectId: project.id,
-          userId,
-          role: "OWNER",
-        },
-      });
-      return project;
-    });
-  }
-
-  async projects(userId: string) {
-    return prisma.projectMember.findMany({
-      where: {
-        userId,
-      },
-      include: {
-        project: true,
-      },
-    });
-  }
-
-  async getProjectForUser(userId: string, projectId: string) {
-    return prisma.projectMember.findFirst({
-      where: {
-        userId,
-        projectId,
-      },
-      include: {
-        project: {
-          include: {
-            projectMembers: {
-              include: {
-                user: true,
-              },
-            },
-          },
-        },
-      },
-    });
-  }
-
-  async updateProject(id: string, data: ProjectUpdateInput) {
-    return prisma.project.update({
-      where: { id },
+export const projectRepository = {
+  create(ownerId: string, data: ProjectCreateInput) {
+    return prisma.project.create({
       data: {
-        ...(data.name !== undefined ? { name: data.name } : {}),
-        ...(data.description !== undefined
-          ? { description: data.description }
-          : {}),
+        ...data,
+        ownerId,
+        projectMembers: { create: { userId: ownerId, role: "OWNER" } },
       },
     });
-  }
+  },
+
+  findMembershipsOfUser(userId: string) {
+    return prisma.projectMember.findMany({
+      where: { userId },
+      select: {
+        role: true,
+        project: { include: { _count: { select: { projectMembers: true } } } },
+      },
+      orderBy: { project: { createdAt: "desc" } },
+    });
+  },
+
+  countTasksByStatus(projectIds: string[]) {
+    return prisma.task.groupBy({
+      by: ["projectId", "status"],
+      where: { projectId: { in: projectIds } },
+      _count: true,
+    });
+  },
+
+  findWithMembers(projectId: string) {
+    return prisma.project.findUnique({
+      where: { id: projectId },
+      include: {
+        projectMembers: {
+          select: memberSelect,
+          orderBy: [{ role: "asc" }, { user: { name: "asc" } }],
+        },
+      },
+    });
+  },
+
+  findOwnedAndShared(ownerId: string) {
+    return prisma.project.findMany({
+      where: {
+        ownerId,
+        projectMembers: { some: { userId: { not: ownerId } } },
+      },
+      select: { id: true, name: true },
+    });
+  },
+
+  update(id: string, data: ProjectUpdateInput) {
+    return prisma.project.update({ where: { id }, data });
+  },
 
   async delete(id: string) {
-    //cleanups on tasks
-    return prisma.project.delete({
-      where: {
-        id: id,
-      },
-    });
-  }
+    await prisma.project.delete({ where: { id } });
+  },
 
-  async findProjectMember(projectId: string, userId: string) {
+  findMember(projectId: string, userId: string) {
     return prisma.projectMember.findUnique({
-      where: {
-        userId_projectId: {
-          userId,
-          projectId,
-        },
-      },
+      where: { projectId_userId: { projectId, userId } },
     });
-  }
+  },
 
-  async addMember(
-    projectId: string,
-    userId: string,
-    role: "ADMIN" | "MEMBER" | "VIEWER",
-  ) {
+  addMember(projectId: string, userId: string, role: AssignableRole) {
     return prisma.projectMember.create({
-      data: {
-        projectId,
-        userId,
-        role,
-      },
+      data: { projectId, userId, role },
+      select: memberSelect,
     });
-  }
+  },
 
-  async findUserById(id: string) {
-    return prisma.user.findUnique({
-      where: {
-        id,
-      },
-    });
-  }
-
-  async deleteProjectMember(projectId: string, userId: string) {
-    return prisma.projectMember.delete({
-      where: {
-        userId_projectId: {
-          userId,
-          projectId,
-        },
-      },
-    });
-  }
-
-  async updateProjectMemberRole(
-    projectId: string,
-    userId: string,
-    role: ProjectMemberRoleInput,
-  ) {
+  updateMemberRole(projectId: string, userId: string, role: AssignableRole) {
     return prisma.projectMember.update({
-      where: {
-        userId_projectId: {
-          userId,
-          projectId,
-        },
-      },
-      data: {
-        role,
-      },
+      where: { projectId_userId: { projectId, userId } },
+      data: { role },
+      select: memberSelect,
     });
-  }
-}
+  },
+
+  /** An assignee must be a member, so the person's tasks become unassigned. */
+  async removeMember(projectId: string, userId: string) {
+    await prisma.$transaction([
+      prisma.task.updateMany({
+        where: { projectId, assigneeId: userId },
+        data: { assigneeId: null },
+      }),
+      prisma.projectMember.delete({
+        where: { projectId_userId: { projectId, userId } },
+      }),
+    ]);
+  },
+};
